@@ -73,6 +73,30 @@ class MainActivity : Activity() {
             setPadding(20, 24 + dp(26), 20, 16)
             setBackgroundColor(0xFF101018.toInt())
         }
+        val brandHeader = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, 0, 0, dp(10))
+        }
+        brandHeader.addView(TextView(this).apply {
+            text = "S.A.M.U.S.I.C"
+            textSize = 21f
+            typeface = android.graphics.Typeface.DEFAULT_BOLD
+            letterSpacing = 0.08f
+            setTextColor(0xFFCE55FF.toInt())
+        }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        brandHeader.addView(TextView(this).apply {
+            text = "S"
+            textSize = 27f
+            gravity = Gravity.CENTER
+            typeface = android.graphics.Typeface.DEFAULT_BOLD
+            setTextColor(0xFFDADAE5.toInt())
+            background = android.graphics.drawable.GradientDrawable().apply {
+                shape = android.graphics.drawable.GradientDrawable.OVAL
+                setColor(0xFF17171F.toInt())
+                setStroke(dp(2), 0xFF45D483.toInt())
+            }
+        }, LinearLayout.LayoutParams(dp(40), dp(40)))
         val header = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -123,8 +147,8 @@ class MainActivity : Activity() {
             setPadding(0, 8, 0, 8)
         }
         val importRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
-        importRow.addView(makeControl("＋ Importar áudios") { chooseAudioFiles() }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        importRow.addView(makeControl("SAMUSIC ID") { runSamusicId() }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        importRow.addView(makeControl("＋ Criar playlist") { createPlaylist() }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(6) })
+        importRow.addView(makeControl("＋ Importar áudio") { chooseAudioFiles() }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
 
         searchInput = EditText(this).apply {
             hint = "Pesquisar nas músicas do aparelho"
@@ -148,9 +172,6 @@ class MainActivity : Activity() {
             isHorizontalScrollBarEnabled = false
             addView(libraryBar)
         }
-        val playlistRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        playlistRow.addView(makeControl("＋ Criar playlist") { createPlaylist() },
-            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         val folderHeading = sectionHeading("PASTAS DO APARELHO")
         folderBar = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         val folderScroll = HorizontalScrollView(this).apply {
@@ -172,12 +193,12 @@ class MainActivity : Activity() {
             addView(list)
         }
 
+        root.addView(brandHeader)
         root.addView(header)
         root.addView(nowPlaying)
         root.addView(importRow)
         root.addView(libraryHeading)
         root.addView(libraryScroll)
-        root.addView(playlistRow)
         root.addView(searchInput, LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
         ).apply { topMargin = 14 })
@@ -218,6 +239,42 @@ class MainActivity : Activity() {
 
     private fun dp(value: Int): Int = (resources.displayMetrics.density * value).toInt()
 
+    private fun neonCard() = android.graphics.drawable.GradientDrawable().apply {
+        setColor(0xFF191321.toInt())
+        cornerRadius = dp(12).toFloat()
+        setStroke(dp(1), 0xFFB64DFF.toInt())
+    }
+
+    private fun showTrackInfo(track: Track) {
+        val retriever = MediaMetadataRetriever()
+        val fields = try {
+            retriever.setDataSource(this, track.uri)
+            fun meta(key: Int): String = retriever.extractMetadata(key)?.takeIf { it.isNotBlank() && !it.equals("<unknown>", true) } ?: "Não informado"
+            listOf("Música" to track.title, "Artista / banda" to track.artist, "Álbum" to track.album,
+                "Ano de lançamento" to meta(MediaMetadataRetriever.METADATA_KEY_YEAR),
+                "Compositor" to meta(MediaMetadataRetriever.METADATA_KEY_COMPOSER),
+                "Gênero" to track.genres.joinToString(", ").ifBlank { "Não informado" },
+                "Pasta" to track.folder)
+        } catch (_: Exception) {
+            listOf("Música" to track.title, "Artista / banda" to track.artist, "Álbum" to track.album,
+                "Ano de lançamento" to "Não informado", "Compositor" to "Não informado",
+                "Gênero" to track.genres.joinToString(", ").ifBlank { "Não informado" }, "Pasta" to track.folder)
+        } finally { try { retriever.release() } catch (_: Exception) {} }
+        val body = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(14), dp(8), dp(14), dp(8)) }
+        fields.forEach { (key, value) ->
+            body.addView(TextView(this).apply {
+                text = key + "\\n" + value
+                textSize = 14f
+                setTextColor(0xFFF4E9FF.toInt())
+                setPadding(dp(12), dp(10), dp(12), dp(10))
+                background = neonCard()
+            }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(7) })
+        }
+        AlertDialog.Builder(this).setTitle("Informações da música")
+            .setView(ScrollView(this).apply { addView(body) })
+            .setPositiveButton("Fechar", null).show()
+    }
+
     private fun topIcon(iconRes: Int, description: String, action: () -> Unit) =
         android.widget.ImageButton(this).apply {
             contentDescription = description
@@ -239,26 +296,32 @@ class MainActivity : Activity() {
         }
 
     private fun showSettings() {
-        val sections = arrayOf(
-            "👤  Perfil e SAMUSIC ID", "🎧  Reprodução", "🔊  Áudio e equalizador",
-            "📚  Biblioteca e organização", "☁️  Nuvem e downloads", "🔔  Notificações",
-            "🎨  Aparência", "🧹  Armazenamento", "🔒  Privacidade", "ℹ️  Sobre o SAMUSIC"
+        val sections = listOf(
+            "SAMUSIC ID" to { runSamusicId() },
+            "Perfil" to { showProfileSettings() },
+            "Reprodução" to { showPlaybackSettings() },
+            "Áudio e equalizador" to { showAudioSettings() },
+            "Biblioteca e organização" to { showLibrarySettings() },
+            "Nuvem e downloads" to { showCloudSettings() },
+            "Notificações" to { showNotificationSettings() },
+            "Aparência" to { showAppearanceSettings() },
+            "Armazenamento" to { showStorageSettings() },
+            "Privacidade" to { showPrivacySettings() },
+            "Sobre o SAMUSIC" to { showAboutSettings() }
         )
-        AlertDialog.Builder(this).setTitle("Configurações")
-            .setItems(sections) { _, which ->
-                when (which) {
-                    0 -> showProfileSettings()
-                    1 -> showPlaybackSettings()
-                    2 -> showAudioSettings()
-                    3 -> showLibrarySettings()
-                    4 -> showCloudSettings()
-                    5 -> showNotificationSettings()
-                    6 -> showAppearanceSettings()
-                    7 -> showStorageSettings()
-                    8 -> showPrivacySettings()
-                    9 -> showAboutSettings()
-                }
-            }.show()
+        val content = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(16), dp(8), dp(16), dp(8)) }
+        sections.forEach { (label, action) ->
+            content.addView(TextView(this).apply {
+                text = label
+                textSize = 15f
+                setTextColor(0xFFCE55FF.toInt())
+                setPadding(dp(14), dp(14), dp(14), dp(14))
+                background = neonCard()
+                setOnClickListener { action() }
+            }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(8) })
+        }
+        AlertDialog.Builder(this).setTitle("Configurações").setView(ScrollView(this).apply { addView(content) })
+            .setNegativeButton("Fechar", null).show()
     }
 
     private fun settingsDialog(title: String, message: String) {
@@ -869,7 +932,11 @@ class MainActivity : Activity() {
             isAllCaps = false
             textSize = 12f
             setTextColor(if (selected) 0xFFFFFFFF.toInt() else 0xFFD8C8E8.toInt())
-            setBackgroundColor(if (selected) 0xFF7040A0.toInt() else 0xFF292434.toInt())
+            background = android.graphics.drawable.GradientDrawable().apply {
+                setColor(if (selected) 0xFF7040A0.toInt() else 0xFF292434.toInt())
+                cornerRadius = dp(18).toFloat()
+                setStroke(dp(1), 0xFFB64DFF.toInt())
+            }
             setOnClickListener { action() }
         }
 
@@ -917,40 +984,50 @@ class MainActivity : Activity() {
             val row = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(8), dp(8), dp(6), dp(8))
+                background = neonCard()
             }
-            val genreText = track.genres.takeIf { it.isNotEmpty() }?.joinToString(" • ") ?: "Sem gênero identificado"
-            val item = Button(this).apply {
-                text = "${track.title}\n${track.artist}\n${track.folder} • $genreText"
-                isAllCaps = false
-                gravity = Gravity.START or Gravity.CENTER_VERTICAL
-                setTextColor(0xFFF4E9FF.toInt())
-                background = android.graphics.drawable.GradientDrawable(
-                    android.graphics.drawable.GradientDrawable.Orientation.LEFT_RIGHT,
-                    intArrayOf(0xFF272033.toInt(), 0xFF39264F.toInt())
-                ).apply { cornerRadius = 20f }
+            val cover = ImageView(this).apply {
+                scaleType = ImageView.ScaleType.CENTER_CROP
+                try {
+                    val mr = MediaMetadataRetriever()
+                    mr.setDataSource(this@MainActivity, track.uri)
+                    val bytes = mr.embeddedPicture
+                    if (bytes != null) setImageBitmap(BitmapFactory.decodeByteArray(bytes, 0, bytes.size))
+                    else setImageResource(android.R.drawable.ic_media_play)
+                    mr.release()
+                } catch (_: Exception) { setImageResource(android.R.drawable.ic_media_play) }
                 setOnClickListener { play(track) }
             }
-            row.addView(item, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-            val favorite = TextView(this).apply {
+            row.addView(cover, LinearLayout.LayoutParams(dp(56), dp(56)))
+            row.addView(TextView(this).apply {
+                text = track.title + "\\n" + track.artist
+                textSize = 14f
+                maxLines = 2
+                setTextColor(0xFFF4E9FF.toInt())
+                setPadding(dp(10), 0, dp(4), 0)
+                setOnClickListener { play(track) }
+            }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            row.addView(TextView(this).apply {
                 text = if (track.uri.toString() in favorites) "★" else "☆"
-                textSize = 25f
+                textSize = 23f
                 gravity = Gravity.CENTER
                 setTextColor(if (track.uri.toString() in favorites) 0xFFFFD54F.toInt() else 0xFFCEB9DF.toInt())
-                setPadding(2, 0, 2, 0)
                 setOnClickListener {
                     val updated = prefs.getStringSet("favorites", emptySet()).orEmpty().toMutableSet()
                     if (!updated.add(track.uri.toString())) updated.remove(track.uri.toString())
                     prefs.edit().putStringSet("favorites", updated).apply()
                     renderTracks()
                 }
-            }
-            row.addView(favorite, LinearLayout.LayoutParams(
-                (resources.displayMetrics.density * 38).toInt(),
-                ViewGroup.LayoutParams.MATCH_PARENT
-            ))
-            list.addView(row, LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
-            ).apply { bottomMargin = 5 })
+            }, LinearLayout.LayoutParams(dp(32), dp(56)))
+            row.addView(TextView(this).apply {
+                text = "ℹ"
+                textSize = 21f
+                gravity = Gravity.CENTER
+                setTextColor(0xFFCE55FF.toInt())
+                setOnClickListener { showTrackInfo(track) }
+            }, LinearLayout.LayoutParams(dp(30), dp(56)))
+            list.addView(row, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(8) })
         }
     }
 
