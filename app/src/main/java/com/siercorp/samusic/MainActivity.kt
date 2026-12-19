@@ -797,45 +797,11 @@ class MainActivity : Activity() {
 
     private fun showFullScreenPlayer() {
         val track = currentTrack ?: return
-        val content = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER
-            setPadding(28, 32, 28, 24)
-            setBackgroundColor(0xFF101018.toInt())
-        }
-        val art = ImageView(this).apply {
-            scaleType = ImageView.ScaleType.FIT_CENTER
-            setBackgroundColor(0xFF292033.toInt())
-        }
-        try {
-            val retriever = MediaMetadataRetriever()
-            retriever.setDataSource(this, track.uri)
-            val bytes = retriever.embeddedPicture
-            if (bytes != null) art.setImageBitmap(BitmapFactory.decodeByteArray(bytes, 0, bytes.size))
-            else art.setImageResource(android.R.drawable.ic_media_play)
-            retriever.release()
-        } catch (_: Exception) { art.setImageResource(android.R.drawable.ic_media_play) }
-        content.addView(art, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
-        content.addView(TextView(this).apply {
-            text = track.title
-            textSize = 22f
-            gravity = Gravity.CENTER
-            setTextColor(0xFFFFFFFF.toInt())
-            setPadding(0, 20, 0, 4)
+        startActivity(Intent(this, PlayerActivity::class.java).apply {
+            putExtra(PlayerActivity.EXTRA_URI, track.uri.toString())
+            putExtra(PlayerActivity.EXTRA_TITLE, track.title)
+            putExtra(PlayerActivity.EXTRA_ARTIST, track.artist)
         })
-        content.addView(TextView(this).apply {
-            text = track.artist
-            textSize = 16f
-            gravity = Gravity.CENTER
-            setTextColor(0xFFCEB9DF.toInt())
-            setPadding(0, 0, 0, 20)
-        })
-        val buttons = LinearLayout(this).apply { gravity = Gravity.CENTER; orientation = LinearLayout.HORIZONTAL }
-        buttons.addView(makeControl("⏮") { playRelative(-1) })
-        buttons.addView(makeControl("▶ / ⏸") { togglePlayback() })
-        buttons.addView(makeControl("⏭") { playRelative(1) })
-        content.addView(buttons)
-        AlertDialog.Builder(this).setView(content).setPositiveButton("Fechar", null).show()
     }
 
     private fun playRelative(direction: Int) {
