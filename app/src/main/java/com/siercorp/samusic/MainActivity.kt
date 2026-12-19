@@ -189,7 +189,7 @@ class MainActivity : Activity() {
         miniPanel.addView(makeControl("⏮") { playRelative(-1) })
         miniPanel.addView(makeControl("⏸") { togglePlayback(); miniArtist.text = "Reprodução pausada" })
         miniPanel.addView(makeControl("⏭") { playRelative(1) })
-        root.addView(miniPanel, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        root.addView(miniPanel, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = (resources.displayMetrics.density * 26.5f).toInt() })
         setContentView(root)
     }
 
@@ -781,7 +781,7 @@ class MainActivity : Activity() {
 
     private fun updateMiniPlayer(track: Track) {
         miniPanel.visibility = android.view.View.VISIBLE
-        miniTitle.text = track.title
+        miniTitle.text = "Tocando: ${track.title}"
         miniArtist.text = track.artist
         try {
             val retriever = MediaMetadataRetriever()
