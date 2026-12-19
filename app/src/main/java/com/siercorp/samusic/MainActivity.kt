@@ -124,7 +124,8 @@ class MainActivity : Activity() {
             setTextColor(0xFFFFFFFF.toInt())
             setHintTextColor(0xFF9292A3.toInt())
             setPadding(14, 8, 14, 8)
-            setBackgroundColor(0xFF242432.toInt())\n            visibility = android.view.View.GONE
+            setBackgroundColor(0xFF242432.toInt())
+            visibility = android.view.View.GONE
             addTextChangedListener(object : android.text.TextWatcher {
                 override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
                 override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) { renderTracks() }
