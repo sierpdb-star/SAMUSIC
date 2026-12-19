@@ -217,16 +217,151 @@ class MainActivity : Activity() {
     }
 
     private fun showSettings() {
-        val options = arrayOf("SAMUSIC ID", "Atualizar biblioteca", "Baixar músicas da nuvem", "Importar áudios")
+        val sections = arrayOf(
+            "👤  Perfil e SAMUSIC ID", "🎧  Reprodução", "🔊  Áudio e equalizador",
+            "📚  Biblioteca e organização", "☁️  Nuvem e downloads", "🔔  Notificações",
+            "🎨  Aparência", "🧹  Armazenamento", "🔒  Privacidade", "ℹ️  Sobre o SAMUSIC"
+        )
         AlertDialog.Builder(this).setTitle("Configurações")
-            .setItems(options) { _, which ->
+            .setItems(sections) { _, which ->
                 when (which) {
-                    0 -> runSamusicId()
-                    1 -> loadTracks()
-                    2 -> startActivity(Intent(this, CloudActivity::class.java))
-                    3 -> chooseAudioFiles()
+                    0 -> showProfileSettings()
+                    1 -> showPlaybackSettings()
+                    2 -> showAudioSettings()
+                    3 -> showLibrarySettings()
+                    4 -> showCloudSettings()
+                    5 -> showNotificationSettings()
+                    6 -> showAppearanceSettings()
+                    7 -> showStorageSettings()
+                    8 -> showPrivacySettings()
+                    9 -> showAboutSettings()
                 }
             }.show()
+    }
+
+    private fun settingsDialog(title: String, message: String) {
+        AlertDialog.Builder(this).setTitle(title).setMessage(message)
+            .setPositiveButton("Entendi", null).show()
+    }
+
+    private fun showProfileSettings() {
+        val name = EditText(this).apply {
+            hint = "Como devemos chamar você?"
+            setSingleLine(true)
+            setText(prefs.getString("profile_name", "Fulano"))
+        }
+        val content = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(28, 8, 28, 0)
+            addView(name)
+        }
+        AlertDialog.Builder(this).setTitle("Perfil")
+            .setMessage("Personalize sua identificação no SAMUSIC.")
+            .setView(content)
+            .setNeutralButton("Abrir SAMUSIC ID") { _, _ -> runSamusicId() }
+            .setNegativeButton("Cancelar", null)
+            .setPositiveButton("Salvar") { _, _ ->
+                prefs.edit().putString("profile_name", name.text.toString().trim().ifBlank { "Fulano" }).apply()
+                Toast.makeText(this, "Perfil atualizado.", Toast.LENGTH_SHORT).show()
+            }.show()
+    }
+
+    private fun showPlaybackSettings() {
+        val keys = arrayOf("auto_next", "remember_last_track", "keep_screen_on_player")
+        val labels = arrayOf("Avançar automaticamente ao terminar a música", "Guardar a última música reproduzida", "Manter a tela ligada no player")
+        val checked = BooleanArray(keys.size) { prefs.getBoolean(keys[it], it != 1) }
+        AlertDialog.Builder(this).setTitle("Reprodução")
+            .setMultiChoiceItems(labels, checked) { _, which, value ->
+                prefs.edit().putBoolean(keys[which], value).apply()
+            }
+            .setPositiveButton("Concluir", null).show()
+    }
+
+    private fun showAudioSettings() {
+        val options = arrayOf("Equalizador do aparelho", "Normalização de volume", "Qualidade de áudio")
+        AlertDialog.Builder(this).setTitle("Áudio")
+            .setItems(options) { _, which ->
+                when (which) {
+                    0 -> settingsDialog("Equalizador", "O controle de equalizador próprio ainda não está integrado nesta versão.")
+                    1 -> settingsDialog("Normalização de volume", "A normalização automática ainda não está disponível nesta versão.")
+                    2 -> settingsDialog("Qualidade de áudio", "Arquivos locais são reproduzidos na qualidade original. A qualidade dos downloads depende do arquivo disponível na nuvem.")
+                }
+            }.show()
+    }
+
+    private fun showLibrarySettings() {
+        val options = arrayOf("Atualizar biblioteca agora", "Limpar histórico de reprodução", "Executar SAMUSIC ID")
+        AlertDialog.Builder(this).setTitle("Biblioteca")
+            .setItems(options) { _, which ->
+                when (which) {
+                    0 -> loadTracks()
+                    1 -> AlertDialog.Builder(this).setTitle("Limpar histórico?")
+                        .setMessage("Remove apenas a lista de reproduções recentes. Seus arquivos não serão apagados.")
+                        .setNegativeButton("Cancelar", null)
+                        .setPositiveButton("Limpar") { _, _ ->
+                            prefs.edit().putString("history", "[]").apply()
+                            if (libraryMode == "Histórico") renderTracks()
+                            Toast.makeText(this, "Histórico limpo.", Toast.LENGTH_SHORT).show()
+                        }.show()
+                    2 -> runSamusicId()
+                }
+            }.show()
+    }
+
+    private fun showCloudSettings() {
+        val options = arrayOf("Abrir catálogo na nuvem", "Importar arquivos do aparelho")
+        AlertDialog.Builder(this).setTitle("Nuvem e downloads")
+            .setItems(options) { _, which ->
+                if (which == 0) startActivity(Intent(this, CloudActivity::class.java))
+                else chooseAudioFiles()
+            }.show()
+    }
+
+    private fun showNotificationSettings() {
+        val enabled = prefs.getBoolean("app_notifications", true)
+        AlertDialog.Builder(this).setTitle("Notificações")
+            .setMessage("Avisos de novidades e atualizações: " + if (enabled) "ativados." else "desativados.")
+            .setPositiveButton(if (enabled) "Desativar avisos" else "Ativar avisos") { _, _ ->
+                prefs.edit().putBoolean("app_notifications", !enabled).apply()
+                showNotificationSettings()
+            }.setNegativeButton("Voltar", null).show()
+    }
+
+    private fun showAppearanceSettings() {
+        val options = arrayOf("Tema escuro (padrão)", "Identidade roxa SAMUSIC")
+        AlertDialog.Builder(this).setTitle("Aparência")
+            .setItems(options) { _, which ->
+                prefs.edit().putString("appearance", if (which == 0) "dark" else "purple").apply()
+                settingsDialog("Aparência", "Preferência salva. A personalização completa do tema ainda será aplicada em uma atualização visual.")
+            }.show()
+    }
+
+    private fun showStorageSettings() {
+        val options = arrayOf("Ver espaço do aplicativo", "Limpar cache temporário")
+        AlertDialog.Builder(this).setTitle("Armazenamento")
+            .setItems(options) { _, which ->
+                if (which == 0) {
+                    val bytes = cacheDir.walkTopDown().filter { it.isFile }.sumOf { it.length() }
+                    settingsDialog("Armazenamento", "Cache temporário: " + "%.1f MB".format(bytes / 1048576.0) + ". Suas músicas pessoais não fazem parte desse cache.")
+                } else {
+                    AlertDialog.Builder(this).setTitle("Limpar cache?")
+                        .setMessage("Remove somente arquivos temporários do SAMUSIC. Não apaga músicas, playlists ou arquivos do aparelho.")
+                        .setNegativeButton("Cancelar", null)
+                        .setPositiveButton("Limpar") { _, _ ->
+                            cacheDir.deleteRecursively()
+                            cacheDir.mkdirs()
+                            Toast.makeText(this, "Cache temporário limpo.", Toast.LENGTH_SHORT).show()
+                        }.show()
+                }
+            }.show()
+    }
+
+    private fun showPrivacySettings() {
+        settingsDialog("Privacidade", "A biblioteca local é lida no aparelho. O SAMUSIC ID analisa metadados localmente. O catálogo em nuvem mostra apenas faixas aprovadas. Não compartilhe arquivos protegidos por direitos autorais sem autorização.")
+    }
+
+    private fun showAboutSettings() {
+        settingsDialog("SAMUSIC • SIER CORP", "Seu universo de música.\nVersão 1.0.0\n\nOrganize, reproduza e descubra suas músicas.")
     }
 
     private fun sectionHeading(label: String) = TextView(this).apply {
