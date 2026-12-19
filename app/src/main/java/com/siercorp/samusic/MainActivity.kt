@@ -240,14 +240,22 @@ class MainActivity : Activity() {
                     val rawTitle = metadata.extractMetadata(MediaMetadataRetriever.METADATA_KEY_TITLE)
                     val rawArtist = metadata.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ARTIST)
                     val displayName = queryDisplayName(uri)
-                    Pair(rawTitle?.takeIf { it.isNotBlank() } ?: displayName.substringBeforeLast('.', displayName),
-                        rawArtist?.takeIf { it.isNotBlank() } ?: "Artista não identificado")
+                    val fileTitle = displayName.substringBeforeLast('.', displayName).trim()
+                    val genericName = fileTitle.matches(Regex("(?i)(WA|AUD|PTT|AUDIO|VID)[-_ ]?\\d{2,}.*")) ||
+                        fileTitle.matches(Regex("\\d{6,}"))
+                    val metadataTitle = rawTitle?.trim()?.takeIf { it.isNotBlank() && !it.equals("<unknown>", true) }
+                    val metadataArtist = rawArtist?.trim()?.takeIf { it.isNotBlank() && !it.equals("<unknown>", true) }
+                    Pair(metadataTitle ?: fileTitle.takeUnless { genericName }.orEmpty(),
+                        metadataArtist.orEmpty())
                 } catch (_: Exception) {
-                    Pair(queryDisplayName(uri).substringBeforeLast('.'), "Artista não identificado")
+                    val fileTitle = queryDisplayName(uri).substringBeforeLast('.', "").trim()
+                    val genericName = fileTitle.matches(Regex("(?i)(WA|AUD|PTT|AUDIO|VID)[-_ ]?\\d{2,}.*")) ||
+                        fileTitle.matches(Regex("\\d{6,}"))
+                    Pair(fileTitle.takeUnless { genericName }.orEmpty(), "")
                 } finally {
                     try { metadata.release() } catch (_: Exception) { }
                 }
-                importQueue.add(Triple(uri, pair.first.ifBlank { "Áudio sem título" }, pair.second))
+                importQueue.add(Triple(uri, pair.first, pair.second))
             }
             processNextImport()
         } else if (requestCode == requestCodeSaveAudio) {
@@ -285,21 +293,24 @@ class MainActivity : Activity() {
             }
             return
         }
-        val duplicate = tracks.any {
+        val duplicate = source.second.isNotBlank() && source.third.isNotBlank() && tracks.any {
             it.title.equals(source.second, ignoreCase = true) &&
                 it.artist.equals(source.third, ignoreCase = true)
         }
-        val titleInput = EditText(this).apply { setText(source.second); hint = "Nome da música" }
-        val artistInput = EditText(this).apply { setText(source.third); hint = "Intérprete" }
+        val titleInput = EditText(this).apply { setText(source.second); hint = "Digite o título da música" }
+        val artistInput = EditText(this).apply { setText(source.third); hint = "Digite o nome do intérprete" }
         val form = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(28, 8, 28, 0)
             addView(titleInput)
             addView(artistInput)
         }
-        val message = if (duplicate)
-            "Já existe uma faixa com este título e intérprete. Edite o nome ou o intérprete para liberar a transferência."
-        else "Confirme os dados. O arquivo original será preservado."
+        val missing = source.second.isBlank() || source.third.isBlank()
+        val message = when {
+            duplicate -> "Já existe uma faixa com este título e intérprete. Edite o título ou o intérprete para liberar a transferência."
+            missing -> "Não foi possível identificar todos os dados nos metadados. Informe o título e o intérprete; o SAMUSIC não vai adivinhar."
+            else -> "Dados identificados pelos metadados. Confirme antes de transferir. O original será preservado."
+        }
         val dialog = AlertDialog.Builder(this)
             .setTitle(if (duplicate) "Possível música duplicada" else "Confirmar áudio")
             .setMessage(message)
@@ -309,7 +320,7 @@ class MainActivity : Activity() {
             .create()
         dialog.setOnShowListener {
             val button = dialog.getButton(AlertDialog.BUTTON_POSITIVE)
-            button.isEnabled = !duplicate
+            button.isEnabled = !duplicate && titleInput.text.toString().isNotBlank() && artistInput.text.toString().isNotBlank()
             val watcher = object : android.text.TextWatcher {
                 override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
                 override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
