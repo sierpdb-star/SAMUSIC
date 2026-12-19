@@ -70,7 +70,7 @@ class MainActivity : Activity() {
     private fun buildScreen() {
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(20, 24, 20, 16)
+            setPadding(20, 24 + dp(26), 20, 16)
             setBackgroundColor(0xFF101018.toInt())
         }
         val header = LinearLayout(this).apply {
@@ -212,7 +212,7 @@ class MainActivity : Activity() {
         miniPanel.addView(makeControl("⏮") { playRelative(-1) })
         miniPanel.addView(makeControl("⏸") { togglePlayback(); miniArtist.text = "Reprodução pausada" })
         miniPanel.addView(makeControl("⏭") { playRelative(1) })
-        root.addView(miniPanel, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = (resources.displayMetrics.density * 26.5f).toInt() })
+        root.addView(miniPanel, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(41) })
         setContentView(root)
     }
 
