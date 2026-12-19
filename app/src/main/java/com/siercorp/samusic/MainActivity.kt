@@ -97,7 +97,8 @@ class MainActivity : Activity() {
         controls.addView(makeControl("↻ Atualizar") { loadTracks() }, controlParams())
         controls.addView(makeControl("☁ Nuvem") { startActivity(android.content.Intent(this, CloudActivity::class.java)) }, controlParams())
         val importRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
-        importRow.addView(makeControl("＋ Áudios do WhatsApp / arquivos") { chooseAudioFiles() }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        importRow.addView(makeControl("＋ Áudios do WhatsApp / arquivos") { chooseAudioFiles() }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        importRow.addView(makeControl("SAMUSIC ID") { runSamusicId() }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
 
         searchInput = EditText(this).apply {
             hint = "Pesquisar nas músicas do aparelho"
@@ -433,6 +434,74 @@ class MainActivity : Activity() {
         nowPlaying.text = if (tracks.isEmpty()) "Nenhuma música encontrada no aparelho"
             else "\${tracks.size} música(s) encontrada(s)"
     }
+
+    private fun runSamusicId() {
+        if (tracks.isEmpty()) {
+            Toast.makeText(this, "Atualize a biblioteca antes de identificar.", Toast.LENGTH_SHORT).show()
+            loadTracks()
+            return
+        }
+        val normalized = tracks.groupBy { track ->
+            "${normalizeMusicText(track.title)}|${normalizeMusicText(track.artist)}"
+        }
+        val duplicates = normalized.values.filter { group ->
+            group.size > 1 && group.first().title != "Faixa sem título" &&
+                group.first().artist != "Artista desconhecido"
+        }
+        val unnamed = tracks.filter { track ->
+            track.title.equals("Faixa sem título", true) ||
+                track.artist.equals("Artista desconhecido", true) ||
+                track.album.equals("Álbum desconhecido", true)
+        }
+        val duplicateLines = duplicates.flatMap { group ->
+            listOf("DUPLICADA • ${group.first().title} — ${group.first().artist}") +
+                group.map { "   • ${it.folder} / ${it.album}" }
+        }
+        val unnamedLines = unnamed.map { track ->
+            val missing = mutableListOf<String>()
+            if (track.title.equals("Faixa sem título", true)) missing.add("título")
+            if (track.artist.equals("Artista desconhecido", true)) missing.add("intérprete")
+            if (track.album.equals("Álbum desconhecido", true)) missing.add("álbum")
+            "SEM ${missing.joinToString("/")}: ${track.title} — ${track.artist}"
+        }
+        val report = buildString {
+            append("SAMUSIC ID • RELATÓRIO LOCAL\n")
+            append("Faixas analisadas: ${tracks.size}\n")
+            append("Grupos com possível duplicidade: ${duplicates.size}\n")
+            append("Faixas com metadados incompletos: ${unnamed.size}\n\n")
+            if (duplicateLines.isNotEmpty()) {
+                append("POSSÍVEIS DUPLICADAS\n")
+                append(duplicateLines.joinToString("\n"))
+                append("\n\n")
+            }
+            if (unnamedLines.isNotEmpty()) {
+                append("PRECISAM DE IDENTIFICAÇÃO\n")
+                append(unnamedLines.joinToString("\n"))
+                append("\n\n")
+            }
+            if (duplicates.isEmpty() && unnamed.isEmpty()) append("Biblioteca identificada. Nenhuma duplicidade por título/intérprete encontrada.")
+            append("\nOrganização por artista, álbum, gênero e pasta disponível na Biblioteca. Nenhum arquivo foi movido ou apagado.")
+        }
+        val content = TextView(this).apply {
+            text = report
+            textSize = 14f
+            setTextColor(0xFFF4E9FF.toInt())
+            setPadding(28, 12, 28, 12)
+        }
+        val scroll = ScrollView(this).apply { addView(content) }
+        AlertDialog.Builder(this)
+            .setTitle("SAMUSIC ID")
+            .setView(scroll)
+            .setPositiveButton("Atualizar biblioteca") { _, _ -> loadTracks() }
+            .setNegativeButton("Fechar", null)
+            .show()
+    }
+
+    private fun normalizeMusicText(value: String): String =
+        java.text.Normalizer.normalize(value.trim().lowercase(), java.text.Normalizer.Form.NFD)
+            .replace(Regex("\\p{Mn}+"), "")
+            .replace(Regex("[^a-z0-9]+"), " ")
+            .trim()
 
     private fun renderLibraryFilters() {
         if (!::libraryBar.isInitialized) return
