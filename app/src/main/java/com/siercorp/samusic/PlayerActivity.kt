@@ -1,0 +1,108 @@
+package com.siercorp.samusic
+
+import android.app.Activity
+import android.content.Intent
+import android.graphics.BitmapFactory
+import android.media.MediaMetadataRetriever
+import android.net.Uri
+import android.os.Build
+import android.os.Bundle
+import android.view.Gravity
+import android.view.View
+import android.view.WindowManager
+import android.widget.Button
+import android.widget.ImageView
+import android.widget.LinearLayout
+import android.widget.TextView
+
+class PlayerActivity : Activity() {
+    companion object {
+        const val EXTRA_URI = "player_uri"
+        const val EXTRA_TITLE = "player_title"
+        const val EXTRA_ARTIST = "player_artist"
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        @Suppress("DEPRECATION")
+        window.decorView.systemUiVisibility = (
+            View.SYSTEM_UI_FLAG_FULLSCREEN or
+            View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or
+            View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY or
+            View.SYSTEM_UI_FLAG_LAYOUT_STABLE or
+            View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or
+            View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+        )
+
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            setPadding(28, 36, 28, 28)
+            setBackgroundColor(0xFF101018.toInt())
+        }
+        val art = ImageView(this).apply {
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            setBackgroundColor(0xFF292033.toInt())
+        }
+        val uri = intent.getStringExtra(EXTRA_URI).orEmpty()
+        try {
+            if (uri.isNotBlank()) {
+                val retriever = MediaMetadataRetriever()
+                retriever.setDataSource(this@PlayerActivity, Uri.parse(uri))
+                val bytes = retriever.embeddedPicture
+                if (bytes != null) art.setImageBitmap(BitmapFactory.decodeByteArray(bytes, 0, bytes.size))
+                else art.setImageResource(android.R.drawable.ic_media_play)
+                retriever.release()
+            } else art.setImageResource(android.R.drawable.ic_media_play)
+        } catch (_: Exception) {
+            art.setImageResource(android.R.drawable.ic_media_play)
+        }
+        root.addView(art, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f
+        ).apply { bottomMargin = 28 })
+
+        root.addView(TextView(this).apply {
+            text = intent.getStringExtra(EXTRA_TITLE) ?: "SAMUSIC"
+            textSize = 24f
+            gravity = Gravity.CENTER
+            setTextColor(0xFFFFFFFF.toInt())
+            maxLines = 2
+        })
+        root.addView(TextView(this).apply {
+            text = intent.getStringExtra(EXTRA_ARTIST) ?: "Sua música"
+            textSize = 17f
+            gravity = Gravity.CENTER
+            setTextColor(0xFFCEB9DF.toInt())
+            setPadding(0, 8, 0, 30)
+        })
+        val controls = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+        }
+        controls.addView(control("⏮") { sendPlaybackAction(PlaybackService.ACTION_PREVIOUS) })
+        controls.addView(control("⏸ / ▶") { sendPlaybackAction(PlaybackService.ACTION_TOGGLE) })
+        controls.addView(control("⏭") { sendPlaybackAction(PlaybackService.ACTION_NEXT) })
+        root.addView(controls)
+        root.addView(control("Fechar") { finish() }, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT
+        ).apply { topMargin = 24 })
+        setContentView(root)
+    }
+
+    private fun control(label: String, action: () -> Unit) = Button(this).apply {
+        text = label
+        isAllCaps = false
+        setTextColor(0xFFFFFFFF.toInt())
+        background = android.graphics.drawable.GradientDrawable(
+            android.graphics.drawable.GradientDrawable.Orientation.LEFT_RIGHT,
+            intArrayOf(0xFF673AB7.toInt(), 0xFF9C4DCC.toInt(), 0xFFCE8BFF.toInt())
+        ).apply { cornerRadius = 28f }
+        setOnClickListener { action() }
+    }
+
+    private fun sendPlaybackAction(action: String) {
+        val serviceIntent = Intent(this, PlaybackService::class.java).setAction(action)
+        if (Build.VERSION.SDK_INT >= 26) startForegroundService(serviceIntent) else startService(serviceIntent)
+    }
+}
