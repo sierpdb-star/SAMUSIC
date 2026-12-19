@@ -162,10 +162,8 @@ class MainActivity : Activity() {
             addView(list)
         }
 
-        root.addView(brand)
-        root.addView(subtitle)
+        root.addView(header)
         root.addView(nowPlaying)
-        root.addView(controls)
         root.addView(importRow)
         root.addView(libraryHeading)
         root.addView(libraryScroll)
