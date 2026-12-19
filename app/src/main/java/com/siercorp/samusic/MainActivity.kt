@@ -367,7 +367,7 @@ class MainActivity : Activity() {
             MediaStore.Audio.Genres.EXTERNAL_CONTENT_URI,
             arrayOf(MediaStore.Audio.Genres._ID, MediaStore.Audio.Genres.NAME),
             null, null,
-            "\${MediaStore.Audio.Genres.NAME} COLLATE NOCASE ASC"
+            "${MediaStore.Audio.Genres.NAME} COLLATE NOCASE ASC"
         )?.use { genreCursor ->
             val idColumn = genreCursor.getColumnIndexOrThrow(MediaStore.Audio.Genres._ID)
             val nameColumn = genreCursor.getColumnIndexOrThrow(MediaStore.Audio.Genres.NAME)
@@ -401,9 +401,9 @@ class MainActivity : Activity() {
         contentResolver.query(
             collection,
             projection,
-            "\${MediaStore.Audio.Media.IS_MUSIC} != 0",
+            "${MediaStore.Audio.Media.IS_MUSIC} != 0",
             null,
-            "\${MediaStore.Audio.Media.TITLE} COLLATE NOCASE ASC"
+            "${MediaStore.Audio.Media.TITLE} COLLATE NOCASE ASC"
         )?.use { cursor ->
             val idColumn = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media._ID)
             val titleColumn = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.TITLE)
@@ -432,7 +432,7 @@ class MainActivity : Activity() {
         renderGenreFilters()
         renderTracks()
         nowPlaying.text = if (tracks.isEmpty()) "Nenhuma música encontrada no aparelho"
-            else "\${tracks.size} música(s) encontrada(s)"
+            else "${tracks.size} música(s) encontrada(s)"
     }
 
     private fun runSamusicId() {
@@ -691,9 +691,13 @@ class MainActivity : Activity() {
             return
         }
         filtered.forEach { track ->
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+            }
             val genreText = track.genres.takeIf { it.isNotEmpty() }?.joinToString(" • ") ?: "Sem gênero identificado"
             val item = Button(this).apply {
-                text = "\${track.title}\n\${track.artist}\n\${track.folder} • $genreText"
+                text = "${track.title}\n${track.artist}\n${track.folder} • $genreText"
                 isAllCaps = false
                 gravity = Gravity.START or Gravity.CENTER_VERTICAL
                 setTextColor(0xFFF4E9FF.toInt())
