@@ -2,6 +2,7 @@ package com.siercorp.samusic
 
 import android.Manifest
 import android.app.Activity
+import android.app.AlertDialog
 import android.content.Intent
 import android.media.MediaMetadataRetriever
 import android.content.ContentUris
@@ -13,6 +14,7 @@ import android.provider.MediaStore
 import android.view.Gravity
 import android.view.ViewGroup
 import android.widget.Button
+import android.widget.Toast
 import android.widget.EditText
 import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
@@ -43,6 +45,9 @@ class MainActivity : Activity() {
     private val requestCodeAudio = 410
     private val requestCodeWhatsApp = 511
     private var importedId = -1L
+    private val importQueue = ArrayDeque<Triple<Uri, String, String>>()
+    private var pendingTransfer: Triple<Uri, String, String>? = null
+    private val requestCodeSaveAudio = 512
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -201,42 +206,118 @@ class MainActivity : Activity() {
     @Deprecated("Use Activity Result APIs in a future update")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
-        if (requestCode != requestCodeWhatsApp || resultCode != RESULT_OK || data == null) return
-        val selected = mutableListOf<Uri>()
-        data.clipData?.let { clip ->
-            for (i in 0 until clip.itemCount) selected.add(clip.getItemAt(i).uri)
-        } ?: data.data?.let { selected.add(it) }
-        var added = 0
-        selected.distinct().forEach { uri ->
-            try {
-                contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            } catch (_: Exception) { }
-            val metadata = MediaMetadataRetriever()
-            val pair = try {
-                metadata.setDataSource(this, uri)
-                val rawTitle = metadata.extractMetadata(MediaMetadataRetriever.METADATA_KEY_TITLE)
-                val rawArtist = metadata.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ARTIST)
-                val displayName = queryDisplayName(uri)
-                val cleanName = displayName.substringBeforeLast('.', displayName).ifBlank { "Áudio sem título" }
-                Pair(rawTitle?.takeIf { it.isNotBlank() } ?: cleanName,
-                    rawArtist?.takeIf { it.isNotBlank() } ?: "Artista não identificado")
-            } catch (_: Exception) {
-                Pair(queryDisplayName(uri).substringBeforeLast('.').ifBlank { "Áudio sem título" }, "Artista não identificado")
-            } finally {
-                try { metadata.release() } catch (_: Exception) { }
+        if (resultCode != RESULT_OK || data?.data == null) return
+        if (requestCode == requestCodeWhatsApp) {
+            val selected = mutableListOf<Uri>()
+            data.clipData?.let { clip ->
+                for (i in 0 until clip.itemCount) selected.add(clip.getItemAt(i).uri)
+            } ?: data.data?.let { selected.add(it) }
+            selected.distinct().forEach { uri ->
+                try { contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+                catch (_: Exception) { }
+                val metadata = MediaMetadataRetriever()
+                val pair = try {
+                    metadata.setDataSource(this, uri)
+                    val rawTitle = metadata.extractMetadata(MediaMetadataRetriever.METADATA_KEY_TITLE)
+                    val rawArtist = metadata.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ARTIST)
+                    val displayName = queryDisplayName(uri)
+                    Pair(rawTitle?.takeIf { it.isNotBlank() } ?: displayName.substringBeforeLast('.', displayName),
+                        rawArtist?.takeIf { it.isNotBlank() } ?: "Artista não identificado")
+                } catch (_: Exception) {
+                    Pair(queryDisplayName(uri).substringBeforeLast('.'), "Artista não identificado")
+                } finally {
+                    try { metadata.release() } catch (_: Exception) { }
+                }
+                importQueue.add(Triple(uri, pair.first.ifBlank { "Áudio sem título" }, pair.second))
             }
-            val title = pair.first
-            val artist = pair.second
-            val duplicate = tracks.any { it.title.equals(title, true) && it.artist.equals(artist, true) }
-            tracks.add(Track(importedId--, title, artist, emptySet(), "Áudios importados", uri))
-            added++
-            if (duplicate) Toast.makeText(this, "Possível duplicata: $title — confira antes de organizar.", Toast.LENGTH_LONG).show()
+            processNextImport()
+        } else if (requestCode == requestCodeSaveAudio) {
+            val source = pendingTransfer
+            pendingTransfer = null
+            if (source == null) return
+            try {
+                contentResolver.openInputStream(source.first).use { input ->
+                    contentResolver.openOutputStream(data.data!!, "w").use { output ->
+                        if (input == null || output == null) throw IllegalStateException("Não foi possível abrir o arquivo.")
+                        input.copyTo(output)
+                    }
+                }
+                tracks.add(Track(importedId--, source.second, source.third, emptySet(), "Áudios transferidos", data.data!!))
+                renderFolderFilters()
+                renderGenreFilters()
+                renderTracks()
+                nowPlaying.text = "Transferido: ${source.second} — ${source.third}"
+                Toast.makeText(this, "Áudio transferido sem apagar o original.", Toast.LENGTH_LONG).show()
+            } catch (e: Exception) {
+                Toast.makeText(this, "Falha na transferência: ${e.message ?: "erro desconhecido"}", Toast.LENGTH_LONG).show()
+            }
+            processNextImport()
         }
-        renderFolderFilters()
-        renderGenreFilters()
-        renderTracks()
-        nowPlaying.text = "$added áudio(s) adicionado(s) à lista desta sessão"
-        if (added == 0) Toast.makeText(this, "Nenhum áudio selecionado.", Toast.LENGTH_SHORT).show()
+    }
+
+    private fun processNextImport() {
+        val source = importQueue.removeFirstOrNull()
+        if (source == null) {
+            if (tracks.isNotEmpty()) {
+                renderFolderFilters()
+                renderGenreFilters()
+                renderTracks()
+            }
+            return
+        }
+        val duplicate = tracks.any {
+            it.title.equals(source.second, ignoreCase = true) &&
+                it.artist.equals(source.third, ignoreCase = true)
+        }
+        val titleInput = EditText(this).apply { setText(source.second); hint = "Nome da música" }
+        val artistInput = EditText(this).apply { setText(source.third); hint = "Intérprete" }
+        val form = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(28, 8, 28, 0)
+            addView(titleInput)
+            addView(artistInput)
+        }
+        val message = if (duplicate)
+            "Já existe uma faixa com este título e intérprete. Edite o nome ou o intérprete para liberar a transferência."
+        else "Confirme os dados. O arquivo original será preservado."
+        val dialog = AlertDialog.Builder(this)
+            .setTitle(if (duplicate) "Possível música duplicada" else "Confirmar áudio")
+            .setMessage(message)
+            .setView(form)
+            .setNegativeButton("Cancelar") { _, _ -> processNextImport() }
+            .setPositiveButton("Transferir", null)
+            .create()
+        dialog.setOnShowListener {
+            val button = dialog.getButton(AlertDialog.BUTTON_POSITIVE)
+            button.isEnabled = !duplicate
+            val watcher = object : android.text.TextWatcher {
+                override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+                override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
+                    val changed = !titleInput.text.toString().trim().equals(source.second, true) ||
+                        !artistInput.text.toString().trim().equals(source.third, true)
+                    button.isEnabled = titleInput.text.toString().isNotBlank() &&
+                        artistInput.text.toString().isNotBlank() && (!duplicate || changed)
+                }
+                override fun afterTextChanged(s: android.text.Editable?) {}
+            }
+            titleInput.addTextChangedListener(watcher)
+            artistInput.addTextChangedListener(watcher)
+            button.setOnClickListener {
+                val title = titleInput.text.toString().trim()
+                val artist = artistInput.text.toString().trim()
+                pendingTransfer = Triple(source.first, title, artist)
+                val extension = queryDisplayName(source.first).substringAfterLast('.', "mp3")
+                    .takeIf { it.length in 2..6 } ?: "mp3"
+                val create = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+                    addCategory(Intent.CATEGORY_OPENABLE)
+                    type = "audio/*"
+                    putExtra(Intent.EXTRA_TITLE, "$title - $artist.$extension")
+                }
+                dialog.dismiss()
+                startActivityForResult(create, requestCodeSaveAudio)
+            }
+        }
+        dialog.show()
     }
 
     private fun queryDisplayName(uri: Uri): String {
