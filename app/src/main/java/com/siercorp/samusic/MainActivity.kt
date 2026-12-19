@@ -241,11 +241,7 @@ class MainActivity : Activity() {
     }
 
     private fun showCloudCatalogInfo() {
-        AlertDialog.Builder(this)
-            .setTitle("Catálogo SAMUSIC")
-            .setMessage("O catálogo na nuvem ainda está sendo conectado. A comunidade poderá enviar músicas para avaliação e inclusão, com confirmação de que possui autorização para compartilhar e disponibilizar os arquivos. Depois, os usuários poderão pesquisar por música e cantor e baixar para a biblioteca SAMUSIC.")
-            .setPositiveButton("Entendi", null)
-            .show()
+        startActivity(Intent(this, CloudActivity::class.java))
     }
 
     private fun chooseAudioFiles() {
