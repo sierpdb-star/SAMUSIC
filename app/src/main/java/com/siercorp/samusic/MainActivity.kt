@@ -18,6 +18,8 @@ import android.widget.Toast
 import android.widget.EditText
 import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
+import android.widget.ImageView
+import android.graphics.BitmapFactory
 import android.widget.ScrollView
 import android.widget.TextView
 import java.io.File
@@ -39,6 +41,10 @@ class MainActivity : Activity() {
     private lateinit var folderBar: LinearLayout
     private lateinit var libraryBar: LinearLayout
     private lateinit var nowPlaying: TextView
+    private lateinit var miniTitle: TextView
+    private lateinit var miniArtist: TextView
+    private lateinit var miniArt: ImageView
+    private lateinit var miniPanel: LinearLayout
     private lateinit var searchInput: EditText
     private val tracks = mutableListOf<Track>()
     private var selectedGenre = "Todos"
@@ -90,9 +96,6 @@ class MainActivity : Activity() {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
         }
-        controls.addView(makeControl("⏮") { playRelative(-1) }, controlParams())
-        controls.addView(makeControl("▶ / ⏸") { togglePlayback() }, controlParams())
-        controls.addView(makeControl("⏭") { playRelative(1) }, controlParams())
         controls.addView(makeControl("↻ Atualizar") { loadTracks() }, controlParams())
         controls.addView(makeControl("☁ Nuvem") { startActivity(android.content.Intent(this, CloudActivity::class.java)) }, controlParams())
         val importRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
@@ -163,6 +166,30 @@ class MainActivity : Activity() {
         root.addView(scroll, LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f
         ))
+        miniPanel = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(10, 8, 10, 8)
+            setBackgroundColor(0xFF21182D.toInt())
+            visibility = android.view.View.GONE
+        }
+        miniArt = ImageView(this).apply {
+            scaleType = ImageView.ScaleType.CENTER_CROP
+            setBackgroundColor(0xFF39264F.toInt())
+            setOnClickListener { showFullScreenPlayer() }
+        }
+        miniPanel.addView(miniArt, LinearLayout.LayoutParams(52, 52))
+        val miniText = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(10, 0, 6, 0) }
+        miniTitle = TextView(this).apply { textSize = 14f; setTextColor(0xFFFFFFFF.toInt()); maxLines = 1 }
+        miniArtist = TextView(this).apply { textSize = 12f; setTextColor(0xFFCEB9DF.toInt()); maxLines = 1 }
+        miniText.addView(miniTitle)
+        miniText.addView(miniArtist)
+        miniText.setOnClickListener { showFullScreenPlayer() }
+        miniPanel.addView(miniText, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        miniPanel.addView(makeControl("⏮") { playRelative(-1) })
+        miniPanel.addView(makeControl("⏸") { togglePlayback(); miniArtist.text = "Reprodução pausada" })
+        miniPanel.addView(makeControl("⏭") { playRelative(1) })
+        root.addView(miniPanel, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         setContentView(root)
     }
 
@@ -735,7 +762,8 @@ class MainActivity : Activity() {
             if (value.isNotBlank() && value != track.uri.toString()) ordered.add(value)
         }
         prefs.edit().putString("history", org.json.JSONArray(ordered.take(100)).toString()).apply()
-        nowPlaying.text = "Iniciando: ${track.title} — ${track.artist}"
+        nowPlaying.text = "Tocando: ${track.title} — ${track.artist}"
+        updateMiniPlayer(track)
         val index = tracks.indexOfFirst { it.id == track.id }.coerceAtLeast(0)
         val intent = android.content.Intent(this, PlaybackService::class.java).apply {
             action = PlaybackService.ACTION_PLAY
@@ -749,6 +777,65 @@ class MainActivity : Activity() {
 
     private fun togglePlayback() {
         startService(android.content.Intent(this, PlaybackService::class.java).setAction(PlaybackService.ACTION_TOGGLE))
+    }
+
+    private fun updateMiniPlayer(track: Track) {
+        miniPanel.visibility = android.view.View.VISIBLE
+        miniTitle.text = track.title
+        miniArtist.text = track.artist
+        try {
+            val retriever = MediaMetadataRetriever()
+            retriever.setDataSource(this, track.uri)
+            val bytes = retriever.embeddedPicture
+            if (bytes != null) miniArt.setImageBitmap(BitmapFactory.decodeByteArray(bytes, 0, bytes.size))
+            else miniArt.setImageResource(android.R.drawable.ic_media_play)
+            retriever.release()
+        } catch (_: Exception) {
+            miniArt.setImageResource(android.R.drawable.ic_media_play)
+        }
+    }
+
+    private fun showFullScreenPlayer() {
+        val track = currentTrack ?: return
+        val content = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            setPadding(28, 32, 28, 24)
+            setBackgroundColor(0xFF101018.toInt())
+        }
+        val art = ImageView(this).apply {
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            setBackgroundColor(0xFF292033.toInt())
+        }
+        try {
+            val retriever = MediaMetadataRetriever()
+            retriever.setDataSource(this, track.uri)
+            val bytes = retriever.embeddedPicture
+            if (bytes != null) art.setImageBitmap(BitmapFactory.decodeByteArray(bytes, 0, bytes.size))
+            else art.setImageResource(android.R.drawable.ic_media_play)
+            retriever.release()
+        } catch (_: Exception) { art.setImageResource(android.R.drawable.ic_media_play) }
+        content.addView(art, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+        content.addView(TextView(this).apply {
+            text = track.title
+            textSize = 22f
+            gravity = Gravity.CENTER
+            setTextColor(0xFFFFFFFF.toInt())
+            setPadding(0, 20, 0, 4)
+        })
+        content.addView(TextView(this).apply {
+            text = track.artist
+            textSize = 16f
+            gravity = Gravity.CENTER
+            setTextColor(0xFFCEB9DF.toInt())
+            setPadding(0, 0, 0, 20)
+        })
+        val buttons = LinearLayout(this).apply { gravity = Gravity.CENTER; orientation = LinearLayout.HORIZONTAL }
+        buttons.addView(makeControl("⏮") { playRelative(-1) })
+        buttons.addView(makeControl("▶ / ⏸") { togglePlayback() })
+        buttons.addView(makeControl("⏭") { playRelative(1) })
+        content.addView(buttons)
+        AlertDialog.Builder(this).setView(content).setPositiveButton("Fechar", null).show()
     }
 
     private fun playRelative(direction: Int) {
