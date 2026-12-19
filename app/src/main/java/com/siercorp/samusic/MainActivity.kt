@@ -2,6 +2,8 @@ package com.siercorp.samusic
 
 import android.Manifest
 import android.app.Activity
+import android.content.Intent
+import android.media.MediaMetadataRetriever
 import android.content.ContentUris
 import android.content.pm.PackageManager
 import android.net.Uri
@@ -39,6 +41,8 @@ class MainActivity : Activity() {
     private var selectedGenre = "Todos"
     private var selectedFolder = "Todas"
     private val requestCodeAudio = 410
+    private val requestCodeWhatsApp = 511
+    private var importedId = -1L
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -80,6 +84,8 @@ class MainActivity : Activity() {
         controls.addView(makeControl("⏭") { playRelative(1) }, controlParams())
         controls.addView(makeControl("↻ Atualizar") { loadTracks() }, controlParams())
         controls.addView(makeControl("☁ Nuvem") { startActivity(android.content.Intent(this, CloudActivity::class.java)) }, controlParams())
+        val importRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
+        importRow.addView(makeControl("＋ Áudios do WhatsApp / arquivos") { chooseAudioFiles() }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
 
         searchInput = EditText(this).apply {
             hint = "Pesquisar nas músicas do aparelho"
@@ -121,6 +127,7 @@ class MainActivity : Activity() {
         root.addView(subtitle)
         root.addView(nowPlaying)
         root.addView(controls)
+        root.addView(importRow)
         root.addView(searchInput, LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
         ).apply { topMargin = 14 })
@@ -179,6 +186,65 @@ class MainActivity : Activity() {
         } else if (requestCode == requestCodeAudio) {
             Toast.makeText(this, "Permita o acesso aos áudios para mostrar suas músicas.", Toast.LENGTH_LONG).show()
         }
+    }
+
+    private fun chooseAudioFiles() {
+        val picker = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = "audio/*"
+            putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
+        }
+        startActivityForResult(picker, requestCodeWhatsApp)
+    }
+
+    @Deprecated("Use Activity Result APIs in a future update")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode != requestCodeWhatsApp || resultCode != RESULT_OK || data == null) return
+        val selected = mutableListOf<Uri>()
+        data.clipData?.let { clip ->
+            for (i in 0 until clip.itemCount) selected.add(clip.getItemAt(i).uri)
+        } ?: data.data?.let { selected.add(it) }
+        var added = 0
+        selected.distinct().forEach { uri ->
+            try {
+                contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            } catch (_: Exception) { }
+            val metadata = MediaMetadataRetriever()
+            val pair = try {
+                metadata.setDataSource(this, uri)
+                val rawTitle = metadata.extractMetadata(MediaMetadataRetriever.METADATA_KEY_TITLE)
+                val rawArtist = metadata.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ARTIST)
+                val displayName = queryDisplayName(uri)
+                val cleanName = displayName.substringBeforeLast('.', displayName).ifBlank { "Áudio sem título" }
+                Pair(rawTitle?.takeIf { it.isNotBlank() } ?: cleanName,
+                    rawArtist?.takeIf { it.isNotBlank() } ?: "Artista não identificado")
+            } catch (_: Exception) {
+                Pair(queryDisplayName(uri).substringBeforeLast('.').ifBlank { "Áudio sem título" }, "Artista não identificado")
+            } finally {
+                try { metadata.release() } catch (_: Exception) { }
+            }
+            val title = pair.first
+            val artist = pair.second
+            val duplicate = tracks.any { it.title.equals(title, true) && it.artist.equals(artist, true) }
+            tracks.add(Track(importedId--, title, artist, emptySet(), "Áudios importados", uri))
+            added++
+            if (duplicate) Toast.makeText(this, "Possível duplicata: $title — confira antes de organizar.", Toast.LENGTH_LONG).show()
+        }
+        renderFolderFilters()
+        renderGenreFilters()
+        renderTracks()
+        nowPlaying.text = "$added áudio(s) adicionado(s) à lista desta sessão"
+        if (added == 0) Toast.makeText(this, "Nenhum áudio selecionado.", Toast.LENGTH_SHORT).show()
+    }
+
+    private fun queryDisplayName(uri: Uri): String {
+        var name = "Áudio importado"
+        contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use {
+            if (it.moveToFirst()) name = it.getString(0) ?: name
+        }
+        return name
     }
 
     private fun loadTracks() {
