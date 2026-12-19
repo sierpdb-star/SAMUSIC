@@ -739,10 +739,12 @@ class MainActivity : Activity() {
                 setOnClickListener { play(track) }
             }
             row.addView(item, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-            val favorite = Button(this).apply {
+            val favorite = TextView(this).apply {
                 text = if (track.uri.toString() in favorites) "★" else "☆"
-                isAllCaps = false
-                setTextColor(0xFFCE8BFF.toInt())
+                textSize = 25f
+                gravity = Gravity.CENTER
+                setTextColor(if (track.uri.toString() in favorites) 0xFFFFD54F.toInt() else 0xFFCEB9DF.toInt())
+                setPadding(2, 0, 2, 0)
                 setOnClickListener {
                     val updated = prefs.getStringSet("favorites", emptySet()).orEmpty().toMutableSet()
                     if (!updated.add(track.uri.toString())) updated.remove(track.uri.toString())
@@ -750,7 +752,10 @@ class MainActivity : Activity() {
                     renderTracks()
                 }
             }
-            row.addView(favorite, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+            row.addView(favorite, LinearLayout.LayoutParams(
+                (resources.displayMetrics.density * 38).toInt(),
+                ViewGroup.LayoutParams.MATCH_PARENT
+            ))
             list.addView(row, LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
             ).apply { bottomMargin = 5 })
