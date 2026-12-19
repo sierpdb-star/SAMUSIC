@@ -79,20 +79,29 @@ class MainActivity : Activity() {
         }
         val greeting = TextView(this).apply {
             val profileName = prefs.getString("profile_name", "Fulano") ?: "Fulano"
-            text = "🙍🏻‍♂️ Olá, $profileName"
-            textSize = 17f
+            text = "Olá, $profileName"
+            textSize = 16f
             setTextColor(0xFFF4E9FF.toInt())
             maxLines = 1
         }
-        header.addView(greeting, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        header.addView(topIcon(android.R.drawable.ic_menu_myplaces, "Perfil") { showProfileSettings() })
+        header.addView(greeting, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+            marginStart = dp(6)
+        })
         val actions = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
-        actions.addView(topIcon("🔄") { loadTracks() })
-        actions.addView(topIcon("⬇️") { startActivity(Intent(this, CloudActivity::class.java)) })
-        actions.addView(topIcon("⬆️") { chooseAudioFiles() })
-        actions.addView(topIcon("🔎") {
+        actions.addView(topIcon(android.R.drawable.ic_popup_sync, "Atualizar") { loadTracks() })
+        actions.addView(topIcon(android.R.drawable.ic_menu_save, "Baixar músicas da nuvem") {
+            startActivity(Intent(this, CloudActivity::class.java))
+        })
+        actions.addView(topIcon(android.R.drawable.ic_menu_upload, "Enviar músicas para a nuvem") {
+            AlertDialog.Builder(this).setTitle("Enviar para a nuvem")
+                .setMessage("A seleção e o envio de músicas para a nuvem ainda não estão conectados. O botão será ativado para envio assim que a área de publicação e autorização estiver pronta.")
+                .setPositiveButton("Entendi", null).show()
+        })
+        actions.addView(topIcon(android.R.drawable.ic_menu_search, "Pesquisar") {
             searchInput.visibility = if (searchInput.visibility == android.view.View.VISIBLE) android.view.View.GONE else android.view.View.VISIBLE
             if (searchInput.visibility == android.view.View.VISIBLE) {
                 searchInput.requestFocus()
@@ -100,12 +109,12 @@ class MainActivity : Activity() {
                 imm.showSoftInput(searchInput, android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT)
             }
         })
-        actions.addView(topIcon("🔔") {
+        actions.addView(topIcon(android.R.drawable.ic_popup_reminder, "Notificações") {
             AlertDialog.Builder(this).setTitle("Notificações")
                 .setMessage("Você verá aqui avisos sobre atualizações e novidades do SAMUSIC.")
                 .setPositiveButton("Entendi", null).show()
         })
-        actions.addView(topIcon("⚙️") { showSettings() })
+        actions.addView(topIcon(android.R.drawable.ic_menu_preferences, "Configurações") { showSettings() })
         header.addView(actions)
         nowPlaying = TextView(this).apply {
             text = "Escolha uma música para começar"
@@ -207,13 +216,27 @@ class MainActivity : Activity() {
         setContentView(root)
     }
 
-    private fun topIcon(symbol: String, action: () -> Unit) = TextView(this).apply {
-        text = symbol
-        textSize = 18f
-        gravity = Gravity.CENTER
-        setPadding(5, 8, 5, 8)
-        setOnClickListener { action() }
-    }
+    private fun dp(value: Int): Int = (resources.displayMetrics.density * value).toInt()
+
+    private fun topIcon(iconRes: Int, description: String, action: () -> Unit) =
+        android.widget.ImageButton(this).apply {
+            contentDescription = description
+            setImageResource(iconRes)
+            imageTintList = android.content.res.ColorStateList.valueOf(0xFFF1E4FF.toInt())
+            scaleType = android.widget.ImageView.ScaleType.CENTER
+            background = android.graphics.drawable.GradientDrawable().apply {
+                shape = android.graphics.drawable.GradientDrawable.OVAL
+                setColor(0xFF30213F.toInt())
+                setStroke(dp(1), 0xFF68458A.toInt())
+            }
+            setPadding(dp(9), dp(9), dp(9), dp(9))
+            val size = dp(36)
+            layoutParams = LinearLayout.LayoutParams(size, size).apply {
+                marginStart = dp(2)
+                marginEnd = dp(2)
+            }
+            setOnClickListener { action() }
+        }
 
     private fun showSettings() {
         val sections = arrayOf(
