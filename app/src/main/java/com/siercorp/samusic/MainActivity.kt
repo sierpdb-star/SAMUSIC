@@ -29,7 +29,8 @@ data class Track(
     val artist: String,
     val genres: Set<String>,
     val folder: String,
-    val uri: Uri
+    val uri: Uri,
+    val album: String = "Álbum desconhecido"
 )
 
 class MainActivity : Activity() {
@@ -37,11 +38,17 @@ class MainActivity : Activity() {
     private lateinit var list: LinearLayout
     private lateinit var genreBar: LinearLayout
     private lateinit var folderBar: LinearLayout
+    private lateinit var libraryBar: LinearLayout
     private lateinit var nowPlaying: TextView
     private lateinit var searchInput: EditText
     private val tracks = mutableListOf<Track>()
     private var selectedGenre = "Todos"
     private var selectedFolder = "Todas"
+    private var libraryMode = "Todas"
+    private var selectedArtist = "Todos"
+    private var selectedAlbum = "Todos"
+    private var selectedPlaylist = ""
+    private val prefs by lazy { getSharedPreferences("samusic_library", MODE_PRIVATE) }
     private val requestCodeAudio = 410
     private val requestCodeWhatsApp = 511
     private var importedId = -1L
@@ -107,6 +114,15 @@ class MainActivity : Activity() {
             })
         }
 
+        val libraryHeading = sectionHeading("BIBLIOTECA")
+        libraryBar = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        val libraryScroll = HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false
+            addView(libraryBar)
+        }
+        val playlistRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        playlistRow.addView(makeControl("＋ Criar playlist") { createPlaylist() },
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         val folderHeading = sectionHeading("PASTAS DO APARELHO")
         folderBar = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         val folderScroll = HorizontalScrollView(this).apply {
@@ -133,6 +149,9 @@ class MainActivity : Activity() {
         root.addView(nowPlaying)
         root.addView(controls)
         root.addView(importRow)
+        root.addView(libraryHeading)
+        root.addView(libraryScroll)
+        root.addView(playlistRow)
         root.addView(searchInput, LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
         ).apply { topMargin = 14 })
@@ -364,7 +383,8 @@ class MainActivity : Activity() {
             MediaStore.Audio.Media._ID,
             MediaStore.Audio.Media.TITLE,
             MediaStore.Audio.Media.ARTIST,
-            MediaStore.Audio.Media.DATA
+            MediaStore.Audio.Media.DATA,
+            MediaStore.Audio.Media.ALBUM
         )
         contentResolver.query(
             collection,
@@ -377,6 +397,7 @@ class MainActivity : Activity() {
             val titleColumn = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.TITLE)
             val artistColumn = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.ARTIST)
             val pathColumn = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.DATA)
+            val albumColumn = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.ALBUM)
             while (cursor.moveToNext()) {
                 val id = cursor.getLong(idColumn)
                 val title = cursor.getString(titleColumn)?.takeIf { it.isNotBlank() } ?: "Faixa sem título"
@@ -385,7 +406,8 @@ class MainActivity : Activity() {
                 val folder = path.takeIf { it.isNotBlank() }?.let { File(it).parentFile?.name }
                     ?.takeIf { it.isNotBlank() } ?: "Pasta desconhecida"
                 val foundGenres = genresByTrack[id]?.toSet().orEmpty()
-                tracks.add(Track(id, title, artist, foundGenres, folder, ContentUris.withAppendedId(collection, id)))
+                val album = cursor.getString(albumColumn)?.takeIf { it.isNotBlank() } ?: "Álbum desconhecido"
+                tracks.add(Track(id, title, artist, foundGenres, folder, ContentUris.withAppendedId(collection, id), album))
             }
         }
 
@@ -393,11 +415,111 @@ class MainActivity : Activity() {
         if (selectedGenre != "Todos" && selectedGenre !in availableGenres && selectedGenre != "Sem gênero") selectedGenre = "Todos"
         val availableFolders = tracks.map { it.folder }.distinct()
         if (selectedFolder != "Todas" && selectedFolder !in availableFolders) selectedFolder = "Todas"
+        renderLibraryFilters()
         renderFolderFilters()
         renderGenreFilters()
         renderTracks()
         nowPlaying.text = if (tracks.isEmpty()) "Nenhuma música encontrada no aparelho"
             else "\${tracks.size} música(s) encontrada(s)"
+    }
+
+    private fun renderLibraryFilters() {
+        if (!::libraryBar.isInitialized) return
+        libraryBar.removeAllViews()
+        val modes = listOf("Todas", "Favoritas", "Histórico", "Artistas", "Álbuns", "Playlists")
+        modes.forEach { mode ->
+            libraryBar.addView(makeFilterChip(mode, libraryMode == mode) {
+                libraryMode = mode
+                selectedArtist = "Todos"
+                selectedAlbum = "Todos"
+                selectedPlaylist = ""
+                renderLibraryFilters()
+                renderTracks()
+                if (mode == "Artistas") showArtistPicker()
+                if (mode == "Álbuns") showAlbumPicker()
+                if (mode == "Playlists") showPlaylistPicker()
+            }, filterParams())
+        }
+    }
+
+    private fun createPlaylist() {
+        val nameInput = EditText(this).apply { hint = "Nome da playlist" }
+        AlertDialog.Builder(this).setTitle("Nova playlist")
+            .setView(nameInput)
+            .setNegativeButton("Cancelar", null)
+            .setPositiveButton("Criar") { _, _ ->
+                val name = nameInput.text.toString().trim()
+                if (name.isBlank()) return@setPositiveButton
+                val selected = tracks.filter { track ->
+                    val query = searchInput.text.toString().trim()
+                    (query.isBlank() || track.title.contains(query, true) || track.artist.contains(query, true)) &&
+                        (selectedFolder == "Todas" || track.folder == selectedFolder) &&
+                        (selectedGenre == "Todos" || (selectedGenre == "Sem gênero" && track.genres.isEmpty()) || selectedGenre in track.genres)
+                }.map { it.uri.toString() }
+                if (selected.isEmpty()) {
+                    Toast.makeText(this, "Não há músicas para adicionar.", Toast.LENGTH_SHORT).show()
+                    return@setPositiveButton
+                }
+                val playlists = loadPlaylists()
+                playlists[name] = selected
+                savePlaylists(playlists)
+                libraryMode = "Playlists"
+                selectedPlaylist = name
+                renderLibraryFilters()
+                renderTracks()
+                Toast.makeText(this, "Playlist criada com ${selected.size} música(s).", Toast.LENGTH_SHORT).show()
+            }.show()
+    }
+
+    private fun loadPlaylists(): MutableMap<String, List<String>> {
+        val result = mutableMapOf<String, List<String>>()
+        val json = org.json.JSONObject(prefs.getString("playlists", "{}") ?: "{}")
+        val keys = json.keys()
+        while (keys.hasNext()) {
+            val name = keys.next()
+            val array = json.optJSONArray(name) ?: continue
+            result[name] = (0 until array.length()).map { array.optString(it) }
+        }
+        return result
+    }
+
+    private fun savePlaylists(playlists: Map<String, List<String>>) {
+        val json = org.json.JSONObject()
+        playlists.forEach { (name, uris) -> json.put(name, org.json.JSONArray(uris)) }
+        prefs.edit().putString("playlists", json.toString()).apply()
+    }
+
+    private fun showArtistPicker() {
+        val artists = tracks.map { it.artist }.distinct().sorted()
+        if (artists.isEmpty()) return
+        AlertDialog.Builder(this).setTitle("Escolher artista")
+            .setItems((listOf("Todos") + artists).toTypedArray()) { _, which ->
+                selectedArtist = (listOf("Todos") + artists)[which]
+                renderTracks()
+            }.show()
+    }
+
+    private fun showAlbumPicker() {
+        val albums = tracks.map { it.album }.distinct().sorted()
+        if (albums.isEmpty()) return
+        AlertDialog.Builder(this).setTitle("Escolher álbum")
+            .setItems((listOf("Todos") + albums).toTypedArray()) { _, which ->
+                selectedAlbum = (listOf("Todos") + albums)[which]
+                renderTracks()
+            }.show()
+    }
+
+    private fun showPlaylistPicker() {
+        val names = loadPlaylists().keys.sorted()
+        if (names.isEmpty()) {
+            Toast.makeText(this, "Crie uma playlist primeiro.", Toast.LENGTH_SHORT).show()
+            return
+        }
+        AlertDialog.Builder(this).setTitle("Escolher playlist")
+            .setItems(names.toTypedArray()) { _, which ->
+                selectedPlaylist = names[which]
+                renderTracks()
+            }.show()
     }
 
     private fun renderFolderFilters() {
@@ -452,14 +574,26 @@ class MainActivity : Activity() {
         if (!::list.isInitialized) return
         list.removeAllViews()
         val query = if (::searchInput.isInitialized) searchInput.text.toString().trim() else ""
+        val favorites = prefs.getStringSet("favorites", emptySet()).orEmpty()
+        val history = org.json.JSONArray(prefs.getString("history", "[]") ?: "[]")
+        val historyUris = (0 until history.length()).mapNotNull { history.optString(it).takeIf { value -> value.isNotBlank() } }.toSet()
+        val playlists = loadPlaylists()
         val filtered = tracks.filter { track ->
+            val inLibraryMode = when (libraryMode) {
+                "Favoritas" -> track.uri.toString() in favorites
+                "Histórico" -> track.uri.toString() in historyUris
+                "Artistas" -> selectedArtist == "Todos" || track.artist == selectedArtist
+                "Álbuns" -> selectedAlbum == "Todos" || track.album == selectedAlbum
+                "Playlists" -> selectedPlaylist.isNotBlank() && playlists[selectedPlaylist]?.contains(track.uri.toString()) == true
+                else -> true
+            }
             val matchesGenre = when (selectedGenre) {
                 "Todos" -> true
                 "Sem gênero" -> track.genres.isEmpty()
                 else -> selectedGenre in track.genres
             }
             val matchesFolder = selectedFolder == "Todas" || track.folder == selectedFolder
-            matchesGenre && matchesFolder && (
+            inLibraryMode && matchesGenre && matchesFolder && (
                 query.isBlank() ||
                     track.title.contains(query, ignoreCase = true) ||
                     track.artist.contains(query, ignoreCase = true) ||
@@ -489,7 +623,20 @@ class MainActivity : Activity() {
                 ).apply { cornerRadius = 20f }
                 setOnClickListener { play(track) }
             }
-            list.addView(item, LinearLayout.LayoutParams(
+            row.addView(item, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            val favorite = Button(this).apply {
+                text = if (track.uri.toString() in favorites) "★" else "☆"
+                isAllCaps = false
+                setTextColor(0xFFCE8BFF.toInt())
+                setOnClickListener {
+                    val updated = prefs.getStringSet("favorites", emptySet()).orEmpty().toMutableSet()
+                    if (!updated.add(track.uri.toString())) updated.remove(track.uri.toString())
+                    prefs.edit().putStringSet("favorites", updated).apply()
+                    renderTracks()
+                }
+            }
+            row.addView(favorite, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+            list.addView(row, LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
             ).apply { bottomMargin = 5 })
         }
@@ -497,6 +644,14 @@ class MainActivity : Activity() {
 
     private fun play(track: Track) {
         currentTrack = track
+        val history = org.json.JSONArray(prefs.getString("history", "[]") ?: "[]")
+        val ordered = mutableListOf<String>()
+        ordered.add(track.uri.toString())
+        for (i in 0 until history.length()) {
+            val value = history.optString(i)
+            if (value.isNotBlank() && value != track.uri.toString()) ordered.add(value)
+        }
+        prefs.edit().putString("history", org.json.JSONArray(ordered.take(100)).toString()).apply()
         nowPlaying.text = "Iniciando: ${track.title} — ${track.artist}"
         val index = tracks.indexOfFirst { it.id == track.id }.coerceAtLeast(0)
         val intent = android.content.Intent(this, PlaybackService::class.java).apply {
