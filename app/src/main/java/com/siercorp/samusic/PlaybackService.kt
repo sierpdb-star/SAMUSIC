@@ -7,6 +7,8 @@ import android.app.PendingIntent
 import android.app.Service
 import android.content.Intent
 import android.media.MediaPlayer
+import android.media.MediaMetadataRetriever
+import android.graphics.BitmapFactory
 import android.media.session.MediaSession
 import android.media.session.PlaybackState
 import android.net.Uri
@@ -34,6 +36,7 @@ class PlaybackService : Service() {
     private var artists = arrayListOf<String>()
     private var index = 0
     private var prepared = false
+    private var albumArt: android.graphics.Bitmap? = null
 
     override fun onCreate() {
         super.onCreate()
@@ -70,6 +73,13 @@ class PlaybackService : Service() {
         if (uris.isEmpty()) { stopPlayback(); return }
         player?.release()
         prepared = false
+        albumArt = try {
+            val retriever = MediaMetadataRetriever()
+            retriever.setDataSource(this, Uri.parse(uris[index]))
+            val bytes = retriever.embeddedPicture
+            retriever.release()
+            if (bytes != null) BitmapFactory.decodeByteArray(bytes, 0, bytes.size) else null
+        } catch (_: Exception) { null }
         player = MediaPlayer().apply {
             setOnPreparedListener {
                 prepared = true
@@ -123,6 +133,7 @@ class PlaybackService : Service() {
             setMetadata(android.media.MediaMetadata.Builder()
                 .putString(android.media.MediaMetadata.METADATA_KEY_TITLE, titles.getOrNull(index) ?: "SAMUSIC")
                 .putString(android.media.MediaMetadata.METADATA_KEY_ARTIST, artists.getOrNull(index) ?: "Sua música")
+                .apply { albumArt?.let { putBitmap(android.media.MediaMetadata.METADATA_KEY_ALBUM_ART, it); putBitmap(android.media.MediaMetadata.METADATA_KEY_ART, it) } }
                 .build())
             val actions = PlaybackState.ACTION_PLAY or PlaybackState.ACTION_PAUSE or PlaybackState.ACTION_PLAY_PAUSE or
                 PlaybackState.ACTION_SKIP_TO_NEXT or PlaybackState.ACTION_SKIP_TO_PREVIOUS
@@ -143,6 +154,7 @@ class PlaybackService : Service() {
         return builder.setSmallIcon(android.R.drawable.ic_media_play)
             .setContentTitle(titles.getOrNull(index) ?: "SAMUSIC")
             .setContentText(artists.getOrNull(index) ?: "Reprodução de música")
+            .setLargeIcon(albumArt)
             .setContentIntent(open).setVisibility(Notification.VISIBILITY_PUBLIC).setOngoing(playing)
             .addAction(Notification.Action.Builder(android.R.drawable.ic_media_previous, "Anterior", prev).build())
             .addAction(Notification.Action.Builder(if (playing) android.R.drawable.ic_media_pause else android.R.drawable.ic_media_play,
