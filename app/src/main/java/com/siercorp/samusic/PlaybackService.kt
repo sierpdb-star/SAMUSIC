@@ -1,0 +1,180 @@
+package com.siercorp.samusic
+
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.app.Service
+import android.content.Intent
+import android.media.MediaPlayer
+import android.media.session.MediaSession
+import android.media.session.PlaybackState
+import android.net.Uri
+import android.os.Build
+import android.os.IBinder
+
+class PlaybackService : Service() {
+    companion object {
+        const val ACTION_PLAY = "com.siercorp.samusic.PLAY"
+        const val ACTION_TOGGLE = "com.siercorp.samusic.TOGGLE"
+        const val ACTION_NEXT = "com.siercorp.samusic.NEXT"
+        const val ACTION_PREVIOUS = "com.siercorp.samusic.PREVIOUS"
+        const val EXTRA_URIS = "queue_uris"
+        const val EXTRA_TITLES = "queue_titles"
+        const val EXTRA_ARTISTS = "queue_artists"
+        const val EXTRA_INDEX = "queue_index"
+        private const val CHANNEL_ID = "samusic_playback"
+        private const val NOTIFICATION_ID = 3107
+    }
+
+    private var player: MediaPlayer? = null
+    private var session: MediaSession? = null
+    private var uris = arrayListOf<String>()
+    private var titles = arrayListOf<String>()
+    private var artists = arrayListOf<String>()
+    private var index = 0
+    private var prepared = false
+
+    override fun onCreate() {
+        super.onCreate()
+        createChannel()
+        session = MediaSession(this, "SAMUSIC").apply {
+            setCallback(object : MediaSession.Callback() {
+                override fun onPlay() = resumePlayback()
+                override fun onPause() = pausePlayback()
+                override fun onSkipToNext() = skip(1)
+                override fun onSkipToPrevious() = skip(-1)
+            })
+            isActive = true
+        }
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        when (intent?.action) {
+            ACTION_PLAY -> {
+                uris = intent.getStringArrayListExtra(EXTRA_URIS) ?: arrayListOf()
+                titles = intent.getStringArrayListExtra(EXTRA_TITLES) ?: arrayListOf()
+                artists = intent.getStringArrayListExtra(EXTRA_ARTISTS) ?: arrayListOf()
+                index = intent.getIntExtra(EXTRA_INDEX, 0).coerceIn(0, (uris.size - 1).coerceAtLeast(0))
+                startForeground(NOTIFICATION_ID, buildNotification())
+                playCurrent()
+            }
+            ACTION_TOGGLE -> if (player?.isPlaying == true) pausePlayback() else resumePlayback()
+            ACTION_NEXT -> skip(1)
+            ACTION_PREVIOUS -> skip(-1)
+        }
+        return START_NOT_STICKY
+    }
+
+    private fun playCurrent() {
+        if (uris.isEmpty()) { stopPlayback(); return }
+        player?.release()
+        prepared = false
+        player = MediaPlayer().apply {
+            setOnPreparedListener {
+                prepared = true
+                it.start()
+                updateSession(PlaybackState.STATE_PLAYING)
+                updateNotification()
+            }
+            setOnCompletionListener { skip(1) }
+            setOnErrorListener { _, _, _ -> stopPlayback(); true }
+            try {
+                setDataSource(this@PlaybackService, Uri.parse(uris[index]))
+                prepareAsync()
+            } catch (_: Exception) { stopPlayback() }
+        }
+        updateSession(PlaybackState.STATE_BUFFERING)
+        updateNotification()
+    }
+
+    private fun resumePlayback() {
+        val p = player
+        if (p == null) { if (uris.isNotEmpty()) playCurrent(); return }
+        try { if (prepared) p.start() } catch (_: Exception) { }
+        updateSession(PlaybackState.STATE_PLAYING)
+        updateNotification()
+    }
+
+    private fun pausePlayback() {
+        try { if (player?.isPlaying == true) player?.pause() } catch (_: Exception) { }
+        updateSession(PlaybackState.STATE_PAUSED)
+        updateNotification()
+    }
+
+    private fun skip(delta: Int) {
+        if (uris.isEmpty()) return
+        index = (index + delta + uris.size) % uris.size
+        playCurrent()
+    }
+
+    private fun stopPlayback() {
+        try { player?.stop() } catch (_: Exception) { }
+        player?.release()
+        player = null
+        prepared = false
+        session?.setPlaybackState(PlaybackState.Builder().setState(PlaybackState.STATE_STOPPED, 0L, 0f).build())
+        stopForeground(STOP_FOREGROUND_REMOVE)
+        stopSelf()
+    }
+
+    private fun updateSession(state: Int) {
+        session?.apply {
+            setMetadata(android.media.MediaMetadata.Builder()
+                .putString(android.media.MediaMetadata.METADATA_KEY_TITLE, titles.getOrNull(index) ?: "SAMUSIC")
+                .putString(android.media.MediaMetadata.METADATA_KEY_ARTIST, artists.getOrNull(index) ?: "Sua música")
+                .build())
+            val actions = PlaybackState.ACTION_PLAY or PlaybackState.ACTION_PAUSE or PlaybackState.ACTION_PLAY_PAUSE or
+                PlaybackState.ACTION_SKIP_TO_NEXT or PlaybackState.ACTION_SKIP_TO_PREVIOUS
+            setPlaybackState(PlaybackState.Builder().setActions(actions)
+                .setState(state, player?.currentPosition?.toLong() ?: 0L, if (state == PlaybackState.STATE_PLAYING) 1f else 0f).build())
+            isActive = true
+        }
+    }
+
+    private fun buildNotification(): Notification {
+        val open = PendingIntent.getActivity(this, 1, Intent(this, MainActivity::class.java),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+        val prev = actionIntent(ACTION_PREVIOUS, 2)
+        val toggle = actionIntent(ACTION_TOGGLE, 3)
+        val next = actionIntent(ACTION_NEXT, 4)
+        val playing = player?.isPlaying == true
+        val builder = if (Build.VERSION.SDK_INT >= 26) Notification.Builder(this, CHANNEL_ID) else Notification.Builder(this)
+        return builder.setSmallIcon(android.R.drawable.ic_media_play)
+            .setContentTitle(titles.getOrNull(index) ?: "SAMUSIC")
+            .setContentText(artists.getOrNull(index) ?: "Reprodução de música")
+            .setContentIntent(open).setVisibility(Notification.VISIBILITY_PUBLIC).setOngoing(playing)
+            .addAction(Notification.Action.Builder(android.R.drawable.ic_media_previous, "Anterior", prev).build())
+            .addAction(Notification.Action.Builder(if (playing) android.R.drawable.ic_media_pause else android.R.drawable.ic_media_play,
+                if (playing) "Pausar" else "Continuar", toggle).build())
+            .addAction(Notification.Action.Builder(android.R.drawable.ic_media_next, "Próxima", next).build())
+            .setStyle(Notification.MediaStyle().setMediaSession(session?.sessionToken).setShowActionsInCompactView(0, 1, 2))
+            .build()
+    }
+
+    private fun actionIntent(action: String, code: Int) = PendingIntent.getService(this, code,
+        Intent(this, PlaybackService::class.java).setAction(action),
+        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+
+    private fun updateNotification() {
+        (getSystemService(NOTIFICATION_SERVICE) as NotificationManager).notify(NOTIFICATION_ID, buildNotification())
+    }
+
+    private fun createChannel() {
+        if (Build.VERSION.SDK_INT >= 26) {
+            val channel = NotificationChannel(CHANNEL_ID, "Reprodução SAMUSIC", NotificationManager.IMPORTANCE_LOW)
+            channel.description = "Controles de música na barra de notificações"
+            (getSystemService(NOTIFICATION_SERVICE) as NotificationManager).createNotificationChannel(channel)
+        }
+    }
+
+    override fun onDestroy() {
+        player?.release()
+        player = null
+        session?.release()
+        session = null
+        super.onDestroy()
+    }
+
+    override fun onBind(intent: Intent?): IBinder? = null
+}
