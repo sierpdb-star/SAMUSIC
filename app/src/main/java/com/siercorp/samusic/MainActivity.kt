@@ -18,18 +18,28 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
+import java.io.File
 
-data class Track(val id: Long, val title: String, val artist: String, val genres: Set<String>, val uri: Uri)
+data class Track(
+    val id: Long,
+    val title: String,
+    val artist: String,
+    val genres: Set<String>,
+    val folder: String,
+    val uri: Uri
+)
 
 class MainActivity : Activity() {
     private var player: MediaPlayer? = null
     private var currentTrack: Track? = null
     private lateinit var list: LinearLayout
     private lateinit var genreBar: LinearLayout
+    private lateinit var folderBar: LinearLayout
     private lateinit var nowPlaying: TextView
     private lateinit var searchInput: EditText
     private val tracks = mutableListOf<Track>()
     private var selectedGenre = "Todos"
+    private var selectedFolder = "Todas"
     private val requestCodeAudio = 410
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -82,34 +92,32 @@ class MainActivity : Activity() {
             setBackgroundColor(0xFF242432.toInt())
             addTextChangedListener(object : android.text.TextWatcher {
                 override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
-                override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
-                    renderTracks()
-                }
+                override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) { renderTracks() }
                 override fun afterTextChanged(s: android.text.Editable?) {}
             })
         }
-        val genreHeading = TextView(this).apply {
-            text = "GÊNEROS"
-            textSize = 13f
-            setTextColor(0xFFCE8BFF.toInt())
-            setPadding(0, 16, 0, 6)
+
+        val folderHeading = sectionHeading("PASTAS DO APARELHO")
+        folderBar = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        val folderScroll = HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false
+            addView(folderBar)
         }
+
+        val genreHeading = sectionHeading("GÊNEROS")
         genreBar = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         val genreScroll = HorizontalScrollView(this).apply {
             isHorizontalScrollBarEnabled = false
             addView(genreBar)
         }
-        val heading = TextView(this).apply {
-            text = "MINHAS MÚSICAS"
-            textSize = 13f
-            setTextColor(0xFFCE8BFF.toInt())
-            setPadding(0, 14, 0, 8)
-        }
+
+        val heading = sectionHeading("MINHAS MÚSICAS")
         list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         val scroll = ScrollView(this).apply {
             isFillViewport = false
             addView(list)
         }
+
         root.addView(brand)
         root.addView(subtitle)
         root.addView(nowPlaying)
@@ -117,6 +125,8 @@ class MainActivity : Activity() {
         root.addView(searchInput, LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
         ).apply { topMargin = 14 })
+        root.addView(folderHeading)
+        root.addView(folderScroll)
         root.addView(genreHeading)
         root.addView(genreScroll)
         root.addView(heading)
@@ -124,6 +134,13 @@ class MainActivity : Activity() {
             ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f
         ))
         setContentView(root)
+    }
+
+    private fun sectionHeading(label: String) = TextView(this).apply {
+        text = label
+        textSize = 13f
+        setTextColor(0xFFCE8BFF.toInt())
+        setPadding(0, 14, 0, 6)
     }
 
     private fun controlParams() = LinearLayout.LayoutParams(
@@ -163,12 +180,10 @@ class MainActivity : Activity() {
     private fun loadTracks() {
         tracks.clear()
         val genresByTrack = mutableMapOf<Long, MutableSet<String>>()
-        val genresUri = MediaStore.Audio.Genres.EXTERNAL_CONTENT_URI
         contentResolver.query(
-            genresUri,
+            MediaStore.Audio.Genres.EXTERNAL_CONTENT_URI,
             arrayOf(MediaStore.Audio.Genres._ID, MediaStore.Audio.Genres.NAME),
-            null,
-            null,
+            null, null,
             "\${MediaStore.Audio.Genres.NAME} COLLATE NOCASE ASC"
         )?.use { genreCursor ->
             val idColumn = genreCursor.getColumnIndexOrThrow(MediaStore.Audio.Genres._ID)
@@ -181,9 +196,7 @@ class MainActivity : Activity() {
                 contentResolver.query(
                     membersUri,
                     arrayOf(MediaStore.Audio.Genres.Members.AUDIO_ID),
-                    null,
-                    null,
-                    null
+                    null, null, null
                 )?.use { memberCursor ->
                     val audioIdColumn = memberCursor.getColumnIndexOrThrow(MediaStore.Audio.Genres.Members.AUDIO_ID)
                     while (memberCursor.moveToNext()) {
@@ -198,37 +211,55 @@ class MainActivity : Activity() {
         val projection = arrayOf(
             MediaStore.Audio.Media._ID,
             MediaStore.Audio.Media.TITLE,
-            MediaStore.Audio.Media.ARTIST
+            MediaStore.Audio.Media.ARTIST,
+            MediaStore.Audio.Media.DATA
         )
-        val selection = "\${MediaStore.Audio.Media.IS_MUSIC} != 0"
         contentResolver.query(
             collection,
             projection,
-            selection,
+            "\${MediaStore.Audio.Media.IS_MUSIC} != 0",
             null,
             "\${MediaStore.Audio.Media.TITLE} COLLATE NOCASE ASC"
         )?.use { cursor ->
             val idColumn = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media._ID)
             val titleColumn = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.TITLE)
             val artistColumn = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.ARTIST)
+            val pathColumn = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.DATA)
             while (cursor.moveToNext()) {
                 val id = cursor.getLong(idColumn)
                 val title = cursor.getString(titleColumn)?.takeIf { it.isNotBlank() } ?: "Faixa sem título"
                 val artist = cursor.getString(artistColumn)?.takeIf { it.isNotBlank() } ?: "Artista desconhecido"
+                val path = cursor.getString(pathColumn).orEmpty()
+                val folder = path.takeIf { it.isNotBlank() }?.let { File(it).parentFile?.name }
+                    ?.takeIf { it.isNotBlank() } ?: "Pasta desconhecida"
                 val foundGenres = genresByTrack[id]?.toSet().orEmpty()
-                tracks.add(Track(id, title, artist, foundGenres, ContentUris.withAppendedId(collection, id)))
+                tracks.add(Track(id, title, artist, foundGenres, folder, ContentUris.withAppendedId(collection, id)))
             }
         }
+
         val availableGenres = tracks.flatMap { it.genres }.distinct()
-        if (selectedGenre != "Todos" && selectedGenre !in availableGenres && selectedGenre != "Sem gênero") {
-            selectedGenre = "Todos"
-        }
+        if (selectedGenre != "Todos" && selectedGenre !in availableGenres && selectedGenre != "Sem gênero") selectedGenre = "Todos"
+        val availableFolders = tracks.map { it.folder }.distinct()
+        if (selectedFolder != "Todas" && selectedFolder !in availableFolders) selectedFolder = "Todas"
+        renderFolderFilters()
         renderGenreFilters()
         renderTracks()
-        nowPlaying.text = if (tracks.isEmpty()) {
-            "Nenhuma música encontrada no aparelho"
-        } else {
-            "\${tracks.size} música(s) encontrada(s)"
+        nowPlaying.text = if (tracks.isEmpty()) "Nenhuma música encontrada no aparelho"
+            else "\${tracks.size} música(s) encontrada(s)"
+    }
+
+    private fun renderFolderFilters() {
+        if (!::folderBar.isInitialized) return
+        folderBar.removeAllViews()
+        val names = tracks.map { it.folder }.distinct().sortedBy { it.lowercase() }
+        val options = listOf("Todas") + names
+        options.forEach { name ->
+            val count = if (name == "Todas") tracks.size else tracks.count { it.folder == name }
+            folderBar.addView(makeFilterChip("$name ($count)", selectedFolder == name) {
+                selectedFolder = name
+                renderFolderFilters()
+                renderTracks()
+            }, filterParams())
         }
     }
 
@@ -243,24 +274,27 @@ class MainActivity : Activity() {
                 "Sem gênero" -> tracks.count { it.genres.isEmpty() }
                 else -> tracks.count { name in it.genres }
             }
-            val chip = Button(this).apply {
-                text = "$name ($count)"
-                isAllCaps = false
-                textSize = 12f
-                setTextColor(if (selectedGenre == name) 0xFFFFFFFF.toInt() else 0xFFD8C8E8.toInt())
-                setBackgroundColor(if (selectedGenre == name) 0xFF7040A0.toInt() else 0xFF292434.toInt())
-                setOnClickListener {
-                    selectedGenre = name
-                    renderGenreFilters()
-                    renderTracks()
-                }
-            }
-            genreBar.addView(chip, LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT
-            ).apply { marginEnd = 6 })
+            genreBar.addView(makeFilterChip("$name ($count)", selectedGenre == name) {
+                selectedGenre = name
+                renderGenreFilters()
+                renderTracks()
+            }, filterParams())
         }
     }
+
+    private fun filterParams() = LinearLayout.LayoutParams(
+        ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
+    ).apply { marginEnd = 6 }
+
+    private fun makeFilterChip(label: String, selected: Boolean, action: () -> Unit) =
+        Button(this).apply {
+            text = label
+            isAllCaps = false
+            textSize = 12f
+            setTextColor(if (selected) 0xFFFFFFFF.toInt() else 0xFFD8C8E8.toInt())
+            setBackgroundColor(if (selected) 0xFF7040A0.toInt() else 0xFF292434.toInt())
+            setOnClickListener { action() }
+        }
 
     private fun renderTracks() {
         if (!::list.isInitialized) return
@@ -272,17 +306,19 @@ class MainActivity : Activity() {
                 "Sem gênero" -> track.genres.isEmpty()
                 else -> selectedGenre in track.genres
             }
-            matchesGenre && (
+            val matchesFolder = selectedFolder == "Todas" || track.folder == selectedFolder
+            matchesGenre && matchesFolder && (
                 query.isBlank() ||
                     track.title.contains(query, ignoreCase = true) ||
                     track.artist.contains(query, ignoreCase = true) ||
-                    track.genres.any { it.contains(query, ignoreCase = true) }
+                    track.genres.any { it.contains(query, ignoreCase = true) } ||
+                    track.folder.contains(query, ignoreCase = true)
                 )
         }
         if (filtered.isEmpty()) {
             list.addView(TextView(this).apply {
                 text = if (tracks.isEmpty()) "Nenhuma música encontrada no aparelho."
-                    else "Nenhuma música neste gênero ou pesquisa."
+                    else "Nenhuma música nesta pasta, gênero ou pesquisa."
                 setTextColor(0xFFB8B8C8.toInt())
                 setPadding(0, 12, 0, 12)
             })
@@ -291,14 +327,13 @@ class MainActivity : Activity() {
         filtered.forEach { track ->
             val genreText = track.genres.takeIf { it.isNotEmpty() }?.joinToString(" • ") ?: "Sem gênero identificado"
             val item = Button(this).apply {
-                text = "\${track.title}\n\${track.artist}\n$genreText"
+                text = "\${track.title}\n\${track.artist}\n\${track.folder} • $genreText"
                 isAllCaps = false
                 gravity = Gravity.START or Gravity.CENTER_VERTICAL
                 setOnClickListener { play(track) }
             }
             list.addView(item, LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
             ).apply { bottomMargin = 5 })
         }
     }
@@ -357,10 +392,7 @@ class MainActivity : Activity() {
             return
         }
         val currentIndex = tracks.indexOfFirst { it.id == currentTrack?.id }
-        val nextIndex = when {
-            currentIndex < 0 -> 0
-            else -> (currentIndex + direction + tracks.size) % tracks.size
-        }
+        val nextIndex = if (currentIndex < 0) 0 else (currentIndex + direction + tracks.size) % tracks.size
         play(tracks[nextIndex])
     }
 
