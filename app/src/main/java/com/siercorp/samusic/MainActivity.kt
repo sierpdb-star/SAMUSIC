@@ -4,7 +4,6 @@ import android.Manifest
 import android.app.Activity
 import android.content.ContentUris
 import android.content.pm.PackageManager
-import android.media.MediaPlayer
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -30,7 +29,6 @@ data class Track(
 )
 
 class MainActivity : Activity() {
-    private var player: MediaPlayer? = null
     private var currentTrack: Track? = null
     private lateinit var list: LinearLayout
     private lateinit var genreBar: LinearLayout
@@ -339,51 +337,21 @@ class MainActivity : Activity() {
     }
 
     private fun play(track: Track) {
-        try {
-            player?.release()
-            player = null
-            currentTrack = track
-            nowPlaying.text = "Carregando: \${track.title} — \${track.artist}"
-            val newPlayer = MediaPlayer()
-            player = newPlayer
-            newPlayer.setOnPreparedListener { prepared ->
-                if (player === prepared) {
-                    prepared.start()
-                    nowPlaying.text = "Tocando agora: \${track.title} — \${track.artist}"
-                }
-            }
-            newPlayer.setOnCompletionListener { playRelative(1) }
-            newPlayer.setOnErrorListener { _, _, _ ->
-                Toast.makeText(this, "Não foi possível reproduzir este arquivo.", Toast.LENGTH_SHORT).show()
-                nowPlaying.text = "Erro ao reproduzir: \${track.title}"
-                true
-            }
-            newPlayer.setDataSource(this, track.uri)
-            newPlayer.prepareAsync()
-        } catch (_: Exception) {
-            player?.release()
-            player = null
-            Toast.makeText(this, "Erro ao abrir a música.", Toast.LENGTH_SHORT).show()
+        currentTrack = track
+        nowPlaying.text = "Iniciando: ${track.title} — ${track.artist}"
+        val index = tracks.indexOfFirst { it.id == track.id }.coerceAtLeast(0)
+        val intent = android.content.Intent(this, PlaybackService::class.java).apply {
+            action = PlaybackService.ACTION_PLAY
+            putStringArrayListExtra(PlaybackService.EXTRA_URIS, ArrayList(tracks.map { it.uri.toString() }))
+            putStringArrayListExtra(PlaybackService.EXTRA_TITLES, ArrayList(tracks.map { it.title }))
+            putStringArrayListExtra(PlaybackService.EXTRA_ARTISTS, ArrayList(tracks.map { it.artist }))
+            putExtra(PlaybackService.EXTRA_INDEX, index)
         }
+        if (Build.VERSION.SDK_INT >= 26) startForegroundService(intent) else startService(intent)
     }
 
     private fun togglePlayback() {
-        val p = player
-        if (p == null) {
-            Toast.makeText(this, "Escolha uma música na lista.", Toast.LENGTH_SHORT).show()
-            return
-        }
-        try {
-            if (p.isPlaying) {
-                p.pause()
-                nowPlaying.text = currentTrack?.let { "Pausado: \${it.title} — \${it.artist}" } ?: "Pausado"
-            } else {
-                p.start()
-                currentTrack?.let { nowPlaying.text = "Tocando agora: \${it.title} — \${it.artist}" }
-            }
-        } catch (_: IllegalStateException) {
-            Toast.makeText(this, "Aguarde a música carregar.", Toast.LENGTH_SHORT).show()
-        }
+        startService(android.content.Intent(this, PlaybackService::class.java).setAction(PlaybackService.ACTION_TOGGLE))
     }
 
     private fun playRelative(direction: Int) {
@@ -397,8 +365,6 @@ class MainActivity : Activity() {
     }
 
     override fun onDestroy() {
-        player?.release()
-        player = null
         super.onDestroy()
     }
 }
