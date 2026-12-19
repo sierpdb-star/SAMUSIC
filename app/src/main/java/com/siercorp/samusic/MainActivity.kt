@@ -99,7 +99,8 @@ class MainActivity : Activity() {
         controls.addView(makeControl("↻ Atualizar") { loadTracks() }, controlParams())
         controls.addView(makeControl("☁ Nuvem") { startActivity(android.content.Intent(this, CloudActivity::class.java)) }, controlParams())
         val importRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
-        importRow.addView(makeControl("＋ Áudios do WhatsApp / arquivos") { chooseAudioFiles() }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        importRow.addView(makeControl("＋ Importar arquivos") { chooseAudioFiles() }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        importRow.addView(makeControl("WhatsApp") { showWhatsAppAudios() }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         importRow.addView(makeControl("SAMUSIC ID") { runSamusicId() }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
 
         searchInput = EditText(this).apply {
@@ -237,6 +238,65 @@ class MainActivity : Activity() {
         } else if (requestCode == requestCodeAudio) {
             Toast.makeText(this, "Permita o acesso aos áudios para mostrar suas músicas.", Toast.LENGTH_LONG).show()
         }
+    }
+
+    private fun showWhatsAppAudios() {
+        val collection = MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
+        val projection = arrayOf(
+            MediaStore.Audio.Media._ID,
+            MediaStore.Audio.Media.TITLE,
+            MediaStore.Audio.Media.ARTIST,
+            MediaStore.Audio.Media.DATA,
+            MediaStore.Audio.Media.ALBUM
+        )
+        val whatsappTracks = mutableListOf<Track>()
+        contentResolver.query(
+            collection,
+            projection,
+            "${MediaStore.Audio.Media.DATA} LIKE ?",
+            arrayOf("%WhatsApp%"),
+            "${MediaStore.Audio.Media.TITLE} COLLATE NOCASE ASC"
+        )?.use { cursor ->
+            val idColumn = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media._ID)
+            val titleColumn = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.TITLE)
+            val artistColumn = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.ARTIST)
+            val pathColumn = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.DATA)
+            val albumColumn = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.ALBUM)
+            while (cursor.moveToNext()) {
+                val id = cursor.getLong(idColumn)
+                val path = cursor.getString(pathColumn).orEmpty()
+                val title = cursor.getString(titleColumn)?.takeIf { it.isNotBlank() } ?: File(path).nameWithoutExtension
+                val artist = cursor.getString(artistColumn)?.takeIf { it.isNotBlank() } ?: "Áudio do WhatsApp"
+                val folder = File(path).parentFile?.name ?: "WhatsApp"
+                val album = cursor.getString(albumColumn)?.takeIf { it.isNotBlank() } ?: "WhatsApp"
+                whatsappTracks.add(Track(id, title, artist, emptySet(), folder,
+                    ContentUris.withAppendedId(collection, id), album))
+            }
+        }
+        val content = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(24, 8, 24, 8)
+        }
+        if (whatsappTracks.isEmpty()) {
+            content.addView(TextView(this).apply {
+                text = "Nenhum áudio encontrado nas pastas do WhatsApp. Verifique se os áudios estão baixados no aparelho."
+                setTextColor(0xFFFFFFFF.toInt())
+                setPadding(8, 16, 8, 16)
+            })
+        } else {
+            whatsappTracks.forEach { track ->
+                content.addView(makeControl("${track.title}\n${track.artist}\n${track.folder}") {
+                    play(track)
+                }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+                    .apply { bottomMargin = 6 })
+            }
+        }
+        val scroll = ScrollView(this).apply { addView(content) }
+        AlertDialog.Builder(this)
+            .setTitle("Áudios do WhatsApp (${whatsappTracks.size})")
+            .setView(scroll)
+            .setPositiveButton("Fechar", null)
+            .show()
     }
 
     private fun chooseAudioFiles() {
