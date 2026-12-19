@@ -13,20 +13,23 @@ import android.view.Gravity
 import android.view.ViewGroup
 import android.widget.Button
 import android.widget.EditText
+import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
 
-data class Track(val id: Long, val title: String, val artist: String, val uri: Uri)
+data class Track(val id: Long, val title: String, val artist: String, val genres: Set<String>, val uri: Uri)
 
 class MainActivity : Activity() {
     private var player: MediaPlayer? = null
     private var currentTrack: Track? = null
     private lateinit var list: LinearLayout
+    private lateinit var genreBar: LinearLayout
     private lateinit var nowPlaying: TextView
     private lateinit var searchInput: EditText
     private val tracks = mutableListOf<Track>()
+    private var selectedGenre = "Todos"
     private val requestCodeAudio = 410
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -85,11 +88,22 @@ class MainActivity : Activity() {
                 override fun afterTextChanged(s: android.text.Editable?) {}
             })
         }
+        val genreHeading = TextView(this).apply {
+            text = "GÊNEROS"
+            textSize = 13f
+            setTextColor(0xFFCE8BFF.toInt())
+            setPadding(0, 16, 0, 6)
+        }
+        genreBar = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        val genreScroll = HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false
+            addView(genreBar)
+        }
         val heading = TextView(this).apply {
             text = "MINHAS MÚSICAS"
             textSize = 13f
             setTextColor(0xFFCE8BFF.toInt())
-            setPadding(0, 18, 0, 8)
+            setPadding(0, 14, 0, 8)
         }
         list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         val scroll = ScrollView(this).apply {
@@ -103,6 +117,8 @@ class MainActivity : Activity() {
         root.addView(searchInput, LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
         ).apply { topMargin = 14 })
+        root.addView(genreHeading)
+        root.addView(genreScroll)
         root.addView(heading)
         root.addView(scroll, LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f
@@ -146,19 +162,51 @@ class MainActivity : Activity() {
 
     private fun loadTracks() {
         tracks.clear()
+        val genresByTrack = mutableMapOf<Long, MutableSet<String>>()
+        val genresUri = MediaStore.Audio.Genres.EXTERNAL_CONTENT_URI
+        contentResolver.query(
+            genresUri,
+            arrayOf(MediaStore.Audio.Genres._ID, MediaStore.Audio.Genres.NAME),
+            null,
+            null,
+            "\${MediaStore.Audio.Genres.NAME} COLLATE NOCASE ASC"
+        )?.use { genreCursor ->
+            val idColumn = genreCursor.getColumnIndexOrThrow(MediaStore.Audio.Genres._ID)
+            val nameColumn = genreCursor.getColumnIndexOrThrow(MediaStore.Audio.Genres.NAME)
+            while (genreCursor.moveToNext()) {
+                val genreId = genreCursor.getLong(idColumn)
+                val genreName = genreCursor.getString(nameColumn)?.trim().orEmpty()
+                if (genreName.isBlank()) continue
+                val membersUri = MediaStore.Audio.Genres.Members.getContentUri("external", genreId)
+                contentResolver.query(
+                    membersUri,
+                    arrayOf(MediaStore.Audio.Genres.Members.AUDIO_ID),
+                    null,
+                    null,
+                    null
+                )?.use { memberCursor ->
+                    val audioIdColumn = memberCursor.getColumnIndexOrThrow(MediaStore.Audio.Genres.Members.AUDIO_ID)
+                    while (memberCursor.moveToNext()) {
+                        val audioId = memberCursor.getLong(audioIdColumn)
+                        genresByTrack.getOrPut(audioId) { mutableSetOf() }.add(genreName)
+                    }
+                }
+            }
+        }
+
         val collection = MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
         val projection = arrayOf(
             MediaStore.Audio.Media._ID,
             MediaStore.Audio.Media.TITLE,
             MediaStore.Audio.Media.ARTIST
         )
-        val selection = "${MediaStore.Audio.Media.IS_MUSIC} != 0"
+        val selection = "\${MediaStore.Audio.Media.IS_MUSIC} != 0"
         contentResolver.query(
             collection,
             projection,
             selection,
             null,
-            "${MediaStore.Audio.Media.TITLE} COLLATE NOCASE ASC"
+            "\${MediaStore.Audio.Media.TITLE} COLLATE NOCASE ASC"
         )?.use { cursor ->
             val idColumn = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media._ID)
             val titleColumn = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.TITLE)
@@ -167,14 +215,50 @@ class MainActivity : Activity() {
                 val id = cursor.getLong(idColumn)
                 val title = cursor.getString(titleColumn)?.takeIf { it.isNotBlank() } ?: "Faixa sem título"
                 val artist = cursor.getString(artistColumn)?.takeIf { it.isNotBlank() } ?: "Artista desconhecido"
-                tracks.add(Track(id, title, artist, ContentUris.withAppendedId(collection, id)))
+                val foundGenres = genresByTrack[id]?.toSet().orEmpty()
+                tracks.add(Track(id, title, artist, foundGenres, ContentUris.withAppendedId(collection, id)))
             }
         }
+        val availableGenres = tracks.flatMap { it.genres }.distinct()
+        if (selectedGenre != "Todos" && selectedGenre !in availableGenres && selectedGenre != "Sem gênero") {
+            selectedGenre = "Todos"
+        }
+        renderGenreFilters()
         renderTracks()
         nowPlaying.text = if (tracks.isEmpty()) {
             "Nenhuma música encontrada no aparelho"
         } else {
-            "${tracks.size} música(s) encontrada(s)"
+            "\${tracks.size} música(s) encontrada(s)"
+        }
+    }
+
+    private fun renderGenreFilters() {
+        if (!::genreBar.isInitialized) return
+        genreBar.removeAllViews()
+        val names = tracks.flatMap { it.genres }.distinct().sortedBy { it.lowercase() }
+        val options = listOf("Todos") + names + if (tracks.any { it.genres.isEmpty() }) listOf("Sem gênero") else emptyList()
+        options.forEach { name ->
+            val count = when (name) {
+                "Todos" -> tracks.size
+                "Sem gênero" -> tracks.count { it.genres.isEmpty() }
+                else -> tracks.count { name in it.genres }
+            }
+            val chip = Button(this).apply {
+                text = "$name ($count)"
+                isAllCaps = false
+                textSize = 12f
+                setTextColor(if (selectedGenre == name) 0xFFFFFFFF.toInt() else 0xFFD8C8E8.toInt())
+                setBackgroundColor(if (selectedGenre == name) 0xFF7040A0.toInt() else 0xFF292434.toInt())
+                setOnClickListener {
+                    selectedGenre = name
+                    renderGenreFilters()
+                    renderTracks()
+                }
+            }
+            genreBar.addView(chip, LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { marginEnd = 6 })
         }
     }
 
@@ -182,22 +266,32 @@ class MainActivity : Activity() {
         if (!::list.isInitialized) return
         list.removeAllViews()
         val query = if (::searchInput.isInitialized) searchInput.text.toString().trim() else ""
-        val filtered = tracks.filter {
-            query.isBlank() ||
-                it.title.contains(query, ignoreCase = true) ||
-                it.artist.contains(query, ignoreCase = true)
+        val filtered = tracks.filter { track ->
+            val matchesGenre = when (selectedGenre) {
+                "Todos" -> true
+                "Sem gênero" -> track.genres.isEmpty()
+                else -> selectedGenre in track.genres
+            }
+            matchesGenre && (
+                query.isBlank() ||
+                    track.title.contains(query, ignoreCase = true) ||
+                    track.artist.contains(query, ignoreCase = true) ||
+                    track.genres.any { it.contains(query, ignoreCase = true) }
+                )
         }
         if (filtered.isEmpty()) {
             list.addView(TextView(this).apply {
-                text = if (tracks.isEmpty()) "Nenhuma música encontrada no aparelho." else "Nenhum resultado para essa pesquisa."
+                text = if (tracks.isEmpty()) "Nenhuma música encontrada no aparelho."
+                    else "Nenhuma música neste gênero ou pesquisa."
                 setTextColor(0xFFB8B8C8.toInt())
                 setPadding(0, 12, 0, 12)
             })
             return
         }
         filtered.forEach { track ->
+            val genreText = track.genres.takeIf { it.isNotEmpty() }?.joinToString(" • ") ?: "Sem gênero identificado"
             val item = Button(this).apply {
-                text = "${track.title}\n${track.artist}"
+                text = "\${track.title}\n\${track.artist}\n$genreText"
                 isAllCaps = false
                 gravity = Gravity.START or Gravity.CENTER_VERTICAL
                 setOnClickListener { play(track) }
@@ -214,19 +308,19 @@ class MainActivity : Activity() {
             player?.release()
             player = null
             currentTrack = track
-            nowPlaying.text = "Carregando: ${track.title} — ${track.artist}"
+            nowPlaying.text = "Carregando: \${track.title} — \${track.artist}"
             val newPlayer = MediaPlayer()
             player = newPlayer
             newPlayer.setOnPreparedListener { prepared ->
                 if (player === prepared) {
                     prepared.start()
-                    nowPlaying.text = "Tocando agora: ${track.title} — ${track.artist}"
+                    nowPlaying.text = "Tocando agora: \${track.title} — \${track.artist}"
                 }
             }
             newPlayer.setOnCompletionListener { playRelative(1) }
             newPlayer.setOnErrorListener { _, _, _ ->
                 Toast.makeText(this, "Não foi possível reproduzir este arquivo.", Toast.LENGTH_SHORT).show()
-                nowPlaying.text = "Erro ao reproduzir: ${track.title}"
+                nowPlaying.text = "Erro ao reproduzir: \${track.title}"
                 true
             }
             newPlayer.setDataSource(this, track.uri)
@@ -247,10 +341,10 @@ class MainActivity : Activity() {
         try {
             if (p.isPlaying) {
                 p.pause()
-                nowPlaying.text = currentTrack?.let { "Pausado: ${it.title} — ${it.artist}" } ?: "Pausado"
+                nowPlaying.text = currentTrack?.let { "Pausado: \${it.title} — \${it.artist}" } ?: "Pausado"
             } else {
                 p.start()
-                currentTrack?.let { nowPlaying.text = "Tocando agora: ${it.title} — ${it.artist}" }
+                currentTrack?.let { nowPlaying.text = "Tocando agora: \${it.title} — \${it.artist}" }
             }
         } catch (_: IllegalStateException) {
             Toast.makeText(this, "Aguarde a música carregar.", Toast.LENGTH_SHORT).show()
