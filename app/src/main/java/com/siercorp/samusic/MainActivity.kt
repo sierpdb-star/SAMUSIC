@@ -79,6 +79,7 @@ class MainActivity : Activity() {
         controls.addView(makeControl("▶ / ⏸") { togglePlayback() }, controlParams())
         controls.addView(makeControl("⏭") { playRelative(1) }, controlParams())
         controls.addView(makeControl("↻ Atualizar") { loadTracks() }, controlParams())
+        controls.addView(makeControl("☁ Nuvem") { startActivity(android.content.Intent(this, CloudActivity::class.java)) }, controlParams())
 
         searchInput = EditText(this).apply {
             hint = "Pesquisar nas músicas do aparelho"
@@ -149,6 +150,11 @@ class MainActivity : Activity() {
         Button(this).apply {
             text = label
             isAllCaps = false
+            setTextColor(0xFFFFFFFF.toInt())
+            background = android.graphics.drawable.GradientDrawable(
+                android.graphics.drawable.GradientDrawable.Orientation.LEFT_RIGHT,
+                intArrayOf(0xFF673AB7.toInt(), 0xFF9C4DCC.toInt(), 0xFFCE8BFF.toInt())
+            ).apply { cornerRadius = 28f }
             setOnClickListener { action() }
         }
 
@@ -328,6 +334,11 @@ class MainActivity : Activity() {
                 text = "\${track.title}\n\${track.artist}\n\${track.folder} • $genreText"
                 isAllCaps = false
                 gravity = Gravity.START or Gravity.CENTER_VERTICAL
+                setTextColor(0xFFF4E9FF.toInt())
+                background = android.graphics.drawable.GradientDrawable(
+                    android.graphics.drawable.GradientDrawable.Orientation.LEFT_RIGHT,
+                    intArrayOf(0xFF272033.toInt(), 0xFF39264F.toInt())
+                ).apply { cornerRadius = 20f }
                 setOnClickListener { play(track) }
             }
             list.addView(item, LinearLayout.LayoutParams(
