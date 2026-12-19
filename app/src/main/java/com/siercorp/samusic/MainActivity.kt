@@ -73,34 +73,48 @@ class MainActivity : Activity() {
             setPadding(20, 24, 20, 16)
             setBackgroundColor(0xFF101018.toInt())
         }
-        val brand = TextView(this).apply {
-            text = "S.A.M.U.S.I.C."
-            textSize = 27f
-            setTextColor(0xFFCE8BFF.toInt())
-            gravity = Gravity.CENTER
+        val header = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
         }
-        val subtitle = TextView(this).apply {
-            text = "Sua música, do seu jeito."
-            textSize = 14f
-            setTextColor(0xFFB8B8C8.toInt())
-            gravity = Gravity.CENTER
-            setPadding(0, 2, 0, 16)
+        val greeting = TextView(this).apply {
+            val profileName = prefs.getString("profile_name", "Fulano") ?: "Fulano"
+            text = "🙍🏻‍♂️ Olá, $profileName"
+            textSize = 17f
+            setTextColor(0xFFF4E9FF.toInt())
+            maxLines = 1
         }
+        header.addView(greeting, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        val actions = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        actions.addView(topIcon("🔄") { loadTracks() })
+        actions.addView(topIcon("⬇️") { startActivity(Intent(this, CloudActivity::class.java)) })
+        actions.addView(topIcon("⬆️") { chooseAudioFiles() })
+        actions.addView(topIcon("🔎") {
+            searchInput.visibility = if (searchInput.visibility == android.view.View.VISIBLE) android.view.View.GONE else android.view.View.VISIBLE
+            if (searchInput.visibility == android.view.View.VISIBLE) {
+                searchInput.requestFocus()
+                val imm = getSystemService(INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager
+                imm.showSoftInput(searchInput, android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT)
+            }
+        })
+        actions.addView(topIcon("🔔") {
+            AlertDialog.Builder(this).setTitle("Notificações")
+                .setMessage("Você verá aqui avisos sobre atualizações e novidades do SAMUSIC.")
+                .setPositiveButton("Entendi", null).show()
+        })
+        actions.addView(topIcon("⚙️") { showSettings() })
+        header.addView(actions)
         nowPlaying = TextView(this).apply {
             text = "Escolha uma música para começar"
-            textSize = 15f
-            setTextColor(0xFFFFFFFF.toInt())
-            setPadding(0, 12, 0, 12)
+            textSize = 13f
+            setTextColor(0xFFCEB9DF.toInt())
+            setPadding(0, 8, 0, 8)
         }
-        val controls = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER
-        }
-        controls.addView(makeControl("↻ Atualizar") { loadTracks() }, controlParams())
-        controls.addView(makeControl("☁ Nuvem") { startActivity(android.content.Intent(this, CloudActivity::class.java)) }, controlParams())
         val importRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
-        importRow.addView(makeControl("＋ Áudios do WhatsApp / arquivos") { chooseAudioFiles() }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        importRow.addView(makeControl("Baixar músicas") { showCloudCatalogInfo() }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        importRow.addView(makeControl("＋ Importar áudios") { chooseAudioFiles() }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         importRow.addView(makeControl("SAMUSIC ID") { runSamusicId() }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
 
         searchInput = EditText(this).apply {
@@ -110,7 +124,7 @@ class MainActivity : Activity() {
             setTextColor(0xFFFFFFFF.toInt())
             setHintTextColor(0xFF9292A3.toInt())
             setPadding(14, 8, 14, 8)
-            setBackgroundColor(0xFF242432.toInt())
+            setBackgroundColor(0xFF242432.toInt())\n            visibility = android.view.View.GONE
             addTextChangedListener(object : android.text.TextWatcher {
                 override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
                 override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) { renderTracks() }
@@ -192,6 +206,27 @@ class MainActivity : Activity() {
         miniPanel.addView(makeControl("⏭") { playRelative(1) })
         root.addView(miniPanel, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = (resources.displayMetrics.density * 26.5f).toInt() })
         setContentView(root)
+    }
+
+    private fun topIcon(symbol: String, action: () -> Unit) = TextView(this).apply {
+        text = symbol
+        textSize = 18f
+        gravity = Gravity.CENTER
+        setPadding(5, 8, 5, 8)
+        setOnClickListener { action() }
+    }
+
+    private fun showSettings() {
+        val options = arrayOf("SAMUSIC ID", "Atualizar biblioteca", "Baixar músicas da nuvem", "Importar áudios")
+        AlertDialog.Builder(this).setTitle("Configurações")
+            .setItems(options) { _, which ->
+                when (which) {
+                    0 -> runSamusicId()
+                    1 -> loadTracks()
+                    2 -> startActivity(Intent(this, CloudActivity::class.java))
+                    3 -> chooseAudioFiles()
+                }
+            }.show()
     }
 
     private fun sectionHeading(label: String) = TextView(this).apply {
