@@ -17,6 +17,10 @@
             android:name=".CloudActivity"
             android:exported="false" />
         <activity
+            android:name=".PlayerActivity"
+            android:exported="false"
+            android:screenOrientation="portrait" />
+        <activity
             android:name=".MainActivity"
             android:exported="true">
             <intent-filter>
