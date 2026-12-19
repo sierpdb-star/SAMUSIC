@@ -144,7 +144,13 @@ class PlaybackService : Service() {
     }
 
     private fun buildNotification(): Notification {
-        val open = PendingIntent.getActivity(this, 1, Intent(this, MainActivity::class.java),
+        val openIntent = Intent(this, PlayerActivity::class.java).apply {
+            putExtra(PlayerActivity.EXTRA_URI, uris.getOrNull(index) ?: "")
+            putExtra(PlayerActivity.EXTRA_TITLE, titles.getOrNull(index) ?: "SAMUSIC")
+            putExtra(PlayerActivity.EXTRA_ARTIST, artists.getOrNull(index) ?: "Sua música")
+            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        }
+        val open = PendingIntent.getActivity(this, 1, openIntent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         val prev = actionIntent(ACTION_PREVIOUS, 2)
         val toggle = actionIntent(ACTION_TOGGLE, 3)
