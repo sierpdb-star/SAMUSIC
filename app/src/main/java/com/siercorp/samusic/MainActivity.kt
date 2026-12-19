@@ -206,7 +206,7 @@ class MainActivity : Activity() {
     @Deprecated("Use Activity Result APIs in a future update")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
-        if (resultCode != RESULT_OK || data?.data == null) return
+        if (resultCode != RESULT_OK || data == null) return
         if (requestCode == requestCodeWhatsApp) {
             val selected = mutableListOf<Uri>()
             data.clipData?.let { clip ->
@@ -232,6 +232,7 @@ class MainActivity : Activity() {
             }
             processNextImport()
         } else if (requestCode == requestCodeSaveAudio) {
+            if (data.data == null) { pendingTransfer = null; processNextImport(); return }
             val source = pendingTransfer
             pendingTransfer = null
             if (source == null) return
