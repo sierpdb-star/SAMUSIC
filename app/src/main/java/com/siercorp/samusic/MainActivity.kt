@@ -1433,7 +1433,7 @@ class MainActivity : Activity() {
 
     private fun inferredGenre(title: String, artist: String, folder: String): String? {
         val t = normalizeMusicText(title)
-        val a = normalizeMusicText(artist.substringBefore(Regex("(?i)\\\b(feat|ft|participacao|part)\\\b")))
+        val a = normalizeMusicText(artist.split(Regex("(?i)\\b(feat|ft|participacao|part)\\b")).first())
         val f = normalizeMusicText(folder)
         val titleMap = mapOf(
             "loucur a do teu coracao" to "Pagode",
@@ -1594,7 +1594,7 @@ class MainActivity : Activity() {
     }
 
     private fun showArtistPicker() {
-        val artists = tracks.filter { selectedGenre == "Todos" || selectedGenre in it.genres }\n            .map { it.artist.substringBefore(Regex("(?i)\\\b(feat|ft|participacao|part)\\\b")).trim() }\n            .filter { it.isNotBlank() }.distinctBy { normalizeMusicText(it) }.sorted()
+        val artists = tracks.filter { selectedGenre == "Todos" || selectedGenre in it.genres }\n            .map { it.artist.split(Regex("(?i)\\b(feat|ft|participacao|part)\\b")).first().trim() }\n            .filter { it.isNotBlank() }.distinctBy { normalizeMusicText(it) }.sorted()
         if (artists.isEmpty()) return
         showNeonChoiceDialog("Escolher artista", listOf("Todos") + artists, selectedArtist) {
             selectedArtist = it
