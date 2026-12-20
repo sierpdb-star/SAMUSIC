@@ -204,12 +204,11 @@ class MainActivity : Activity() {
         }
 
         val libraryHeading = sectionHeading("BIBLIOTECA")
-        libraryBar = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        librarySubBar = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        val libraryScroll = HorizontalScrollView(this).apply {
-            isHorizontalScrollBarEnabled = false
-            addView(libraryBar)
+        libraryBar = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(0, dp(2), 0, dp(2))
         }
+        librarySubBar = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; visibility = android.view.View.GONE }
         val genreHeadingRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         val genreHeading = sectionHeading("GÊNEROS")
         genreHeadingRow.addView(genreHeading, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
@@ -231,8 +230,7 @@ class MainActivity : Activity() {
         root.addView(nowPlaying)
         root.addView(importRow)
         root.addView(libraryHeading)
-        root.addView(libraryScroll)
-        root.addView(HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; addView(librarySubBar) })
+        root.addView(libraryBar, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         root.addView(searchInput, LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
         ).apply { topMargin = 14 })
@@ -1548,42 +1546,49 @@ class MainActivity : Activity() {
     private fun renderLibraryFilters() {
         if (!::libraryBar.isInitialized) return
         libraryBar.removeAllViews()
-        val modes = listOf("Minhas músicas", "Áudios do WhatsApp", "Playlists", "Faixas")
-        if (::listHeading.isInitialized) listHeading.text = libraryMode.uppercase()
-        modes.forEach { mode ->
-            libraryBar.addView(makeFilterChip(if (mode == "Áudios do WhatsApp") "Áudios do\nWhatsApp" else mode, libraryMode == mode) {
-                libraryMode = mode
-                selectedGenre = "Todos"
-                listHeading.text = mode.uppercase()
-                selectedArtist = "Todos"
-                selectedAlbum = "Todos"
-                selectedPlaylist = ""
-                renderLibraryFilters()
-                if (mode == "Playlists") showPlaylistPicker() else renderTracks()
-
-            }, libraryButtonParams())
-        }
         librarySubBar.removeAllViews()
-        listOf("Favoritos", "Artistas", "Álbuns", "Mais tocadas").forEach { label ->
-            librarySubBar.addView(makeFilterChip(label, libraryMode == label) {
-                libraryMode = label
-                selectedGenre = "Todos"
-                selectedArtist = "Todos"
-                selectedAlbum = "Todos"
-                selectedPlaylist = ""
-                if (::searchInput.isInitialized) searchInput.setText("")
-                if (::listHeading.isInitialized) listHeading.text = label.uppercase()
-                renderLibraryFilters()
-                when (label) {
-                    "Artistas" -> showArtistPicker()
-                    "Álbuns" -> showAlbumPicker()
-                    else -> renderTracks()
-                }
-            }, filterParams())
+        if (::listHeading.isInitialized) listHeading.text = libraryMode.uppercase()
+
+        val rows = listOf(
+            listOf("Minhas músicas", "Áudios do WhatsApp"),
+            listOf("Playlists", "Faixas"),
+            listOf("Favoritos", "Artistas"),
+            listOf("Álbuns", "Mais tocadas")
+        )
+        rows.forEachIndexed { index, labels ->
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER
+            }
+            labels.forEach { label ->
+                val display = if (label == "Áudios do WhatsApp") "Áudios do\\nWhatsApp" else label
+                row.addView(makeFilterChip(display, libraryMode == label) {
+                    libraryMode = label
+                    selectedGenre = "Todos"
+                    selectedArtist = "Todos"
+                    selectedAlbum = "Todos"
+                    selectedPlaylist = ""
+                    if (::searchInput.isInitialized) searchInput.setText("")
+                    if (::listHeading.isInitialized) listHeading.text = label.uppercase()
+                    renderLibraryFilters()
+                    when (label) {
+                        "Playlists" -> showPlaylistPicker()
+                        "Artistas" -> showArtistPicker()
+                        "Álbuns" -> showAlbumPicker()
+                        else -> renderTracks()
+                    }
+                }, libraryButtonParams())
+            }
+            libraryBar.addView(row, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                if (index > 0) topMargin = dp(5)
+            })
         }
     }
 
-    private fun libraryButtonParams() = LinearLayout.LayoutParams(0, dp(48), 1f).apply { marginStart = dp(3); marginEnd = dp(3) }
+    private fun libraryButtonParams() = LinearLayout.LayoutParams(0, dp(48), 1f).apply {
+        marginStart = dp(4)
+        marginEnd = dp(4)
+    }
 
     private fun createPlaylist() {
         val nameInput = EditText(this).apply {
