@@ -48,6 +48,8 @@ class MainActivity : Activity() {
     private lateinit var genreBar: LinearLayout
     private lateinit var folderBar: LinearLayout
     private lateinit var libraryBar: LinearLayout
+    private lateinit var librarySubBar: LinearLayout
+    private var librarySubMode = "Todas"
     private lateinit var listHeading: TextView
     private lateinit var nowPlaying: TextView
     private lateinit var miniTitle: TextView
@@ -106,7 +108,12 @@ class MainActivity : Activity() {
             letterSpacing = 0.08f
             setTextColor(0xFFCE55FF.toInt())
         }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        brandHeader.addView(TextView(this).apply {
+        brandHeader.addView(ImageView(this).apply {
+            setImageResource(android.R.drawable.ic_menu_gallery)
+            contentDescription = "SIER CORP"
+            scaleType = ImageView.ScaleType.FIT_CENTER
+        }, LinearLayout.LayoutParams(dp(40), dp(40)))
+        /*brandHeader.addView(TextView(this).apply {
             text = "S"
             textSize = 27f
             gravity = Gravity.CENTER
@@ -117,7 +124,7 @@ class MainActivity : Activity() {
                 setColor(0xFF17171F.toInt())
                 setStroke(dp(2), 0xFF45D483.toInt())
             }
-        }, LinearLayout.LayoutParams(dp(40), dp(40)))
+        }, LinearLayout.LayoutParams(dp(40), dp(40)))*/
         val header = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -157,7 +164,7 @@ class MainActivity : Activity() {
         actions.addView(topIcon(android.R.drawable.ic_menu_upload, "Enviar músicas para a nuvem") {
             AlertDialog.Builder(this).setTitle("Enviar para a nuvem")
                 .setMessage("A seleção e o envio de músicas para a nuvem ainda não estão conectados. O botão será ativado para envio assim que a área de publicação e autorização estiver pronta.")
-                .setPositiveButton("Entendi", null).show()
+                .setPositiveButton("Entendi", null).create().also { dialog -> dialog.show(); dialog.window?.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(0xFF000000.toInt())); dialog.getButton(AlertDialog.BUTTON_POSITIVE)?.setTextColor(0xFFCE55FF.toInt()) }
         })
         actions.addView(topIcon(android.R.drawable.ic_menu_search, "Pesquisar") {
             searchInput.visibility = if (searchInput.visibility == android.view.View.VISIBLE) android.view.View.GONE else android.view.View.VISIBLE
@@ -170,7 +177,7 @@ class MainActivity : Activity() {
         actions.addView(topIcon(android.R.drawable.ic_popup_reminder, "Notificações") {
             AlertDialog.Builder(this).setTitle("Notificações")
                 .setMessage("Você verá aqui avisos sobre atualizações e novidades do SAMUSIC.")
-                .setPositiveButton("Entendi", null).show()
+                .setPositiveButton("Entendi", null).create().also { dialog -> dialog.show(); dialog.window?.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(0xFF000000.toInt())); dialog.getButton(AlertDialog.BUTTON_POSITIVE)?.setTextColor(0xFFCE55FF.toInt()) }
         })
         actions.addView(topIcon(android.R.drawable.ic_menu_preferences, "Configurações") { showSettings() })
         header.addView(actions)
@@ -202,6 +209,7 @@ class MainActivity : Activity() {
 
         val libraryHeading = sectionHeading("BIBLIOTECA")
         libraryBar = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        librarySubBar = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         val libraryScroll = HorizontalScrollView(this).apply {
             isHorizontalScrollBarEnabled = false
             addView(libraryBar)
@@ -229,6 +237,7 @@ class MainActivity : Activity() {
         root.addView(importRow)
         root.addView(libraryHeading)
         root.addView(libraryScroll)
+        root.addView(HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; addView(librarySubBar) })
         root.addView(searchInput, LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
         ).apply { topMargin = 14 })
@@ -414,13 +423,13 @@ class MainActivity : Activity() {
                 setOnClickListener { action() }
             }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(8) })
         }
-        AlertDialog.Builder(this).setTitle("Configurações").setView(ScrollView(this).apply { addView(content) })
-            .setNegativeButton("Fechar", null).show()
+        AlertDialog.Builder(this).setTitle("Configurações").setView(ScrollView(this).apply { setBackgroundColor(0xFF000000.toInt()); addView(content) })
+            .setNegativeButton("Fechar", null).create().also { dialog -> dialog.show(); dialog.window?.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(0xFF000000.toInt())); dialog.getButton(AlertDialog.BUTTON_NEGATIVE)?.setTextColor(0xFFCE55FF.toInt()) }
     }
 
     private fun settingsDialog(title: String, message: String) {
         AlertDialog.Builder(this).setTitle(title).setMessage(message)
-            .setPositiveButton("Entendi", null).show()
+            .setPositiveButton("Entendi", null).create().also { dialog -> dialog.show(); dialog.window?.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(0xFF000000.toInt())); dialog.getButton(AlertDialog.BUTTON_POSITIVE)?.setTextColor(0xFFCE55FF.toInt()) }
     }
 
     private fun loadProfilePhoto() {
@@ -1544,7 +1553,7 @@ class MainActivity : Activity() {
     private fun renderLibraryFilters() {
         if (!::libraryBar.isInitialized) return
         libraryBar.removeAllViews()
-        val modes = listOf("Minhas músicas", "Áudios do WhatsApp", "Outros áudios")
+        val modes = listOf("Minhas músicas", "Áudios do WhatsApp", "Outros áudios", "Faixas")
         if (::listHeading.isInitialized) listHeading.text = libraryMode.uppercase()
         modes.forEach { mode ->
             libraryBar.addView(makeFilterChip(mode, libraryMode == mode) {
@@ -1558,6 +1567,17 @@ class MainActivity : Activity() {
                 renderTracks()
 
             }, filterParams())
+        }
+        librarySubBar.removeAllViews()
+        if (libraryMode == "Minhas músicas") {
+            listOf("Favoritos", "Artistas", "Álbuns", "Mais tocadas").forEach { label ->
+                librarySubBar.addView(makeFilterChip(label, librarySubMode == label) {
+                    librarySubMode = if (librarySubMode == label) "Todas" else label
+                    selectedArtist = "Todos"; selectedAlbum = "Todos"
+                    when (librarySubMode) { "Artistas" -> showArtistPicker(); "Álbuns" -> showAlbumPicker(); else -> renderTracks() }
+                    renderLibraryFilters(); renderTracks()
+                }, filterParams())
+            }
         }
     }
 
@@ -1903,6 +1923,7 @@ class MainActivity : Activity() {
                 "Minhas músicas" -> track.isMusic && track.folder != "Áudios do WhatsApp" && track.folder != "Músicas editadas"
                 "Áudios do WhatsApp" -> track.folder == "Áudios do WhatsApp"
                 "Outros áudios" -> !track.isMusic && track.folder != "Áudios do WhatsApp"
+                "Faixas" -> track.isMusic && track.folder != "Áudios do WhatsApp" && track.folder != "Músicas editadas"
                 else -> false
             }
             val matchesGenre = when (selectedGenre) {
@@ -1911,7 +1932,11 @@ class MainActivity : Activity() {
                 else -> selectedGenre in track.genres
             }
             val matchesArtist = selectedArtist == "Todos" || track.artist.contains(selectedArtist, ignoreCase = true)
-            inLibraryMode && matchesGenre && matchesArtist && (
+            inLibraryMode && matchesGenre && matchesArtist && (librarySubMode == "Todas" || when (librarySubMode) {
+                "Favoritos" -> track.uri.toString() in favorites
+                "Mais tocadas" -> track.uri.toString() in historyUris
+                else -> true
+            }) && (
                 query.isBlank() ||
                     track.title.contains(query, ignoreCase = true) ||
                     track.artist.contains(query, ignoreCase = true) ||
@@ -1984,12 +2009,12 @@ class MainActivity : Activity() {
             row.addView(TextView(this).apply {
                 text="⋮";textSize=23f;gravity=Gravity.CENTER;setTextColor(0xFFCE55FF.toInt())
                 setOnClickListener{
-                    val options = if (track.folder == "Áudios do WhatsApp") arrayOf("Transferir para minhas músicas", "Informações") else arrayOf("Definir gênero","Informações")
+                    val options = if (track.folder == "Áudios do WhatsApp") arrayOf("Transferir para minhas músicas", "Informações", "Excluir") else arrayOf("Definir gênero", "Informações", "Excluir")
                     AlertDialog.Builder(this@MainActivity).setTitle(track.title)
                         .setItems(options){_,which->
                             if (track.folder == "Áudios do WhatsApp") {
-                                if (which == 0) transferWhatsAppAudio(track) else showTrackInfo(track)
-                            } else when(which){0->setTrackGenre(track);else->showTrackInfo(track)}
+                                when (which) { 0 -> transferWhatsAppAudio(track); 1 -> showTrackInfo(track); 2 -> confirmTrashTracks(track.title, listOf(track.uri)) }
+                            } else when(which){0->setTrackGenre(track);1->showTrackInfo(track);2->confirmTrashTracks(track.title, listOf(track.uri))}
                         }.show().apply{window?.setBackgroundDrawable(neonCard())}
                 }
             },LinearLayout.LayoutParams(dp(30),dp(56)))
