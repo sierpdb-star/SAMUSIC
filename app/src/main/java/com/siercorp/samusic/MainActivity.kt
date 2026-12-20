@@ -180,8 +180,12 @@ class MainActivity : Activity() {
             setPadding(0, 8, 0, 8)
         }
         val importRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
-        importRow.addView(makeControl("＋ Criar playlist") { createPlaylist() }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(6) })
-        importRow.addView(makeControl("＋ Importar áudio") { showImportOptions() }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        val actionButtonParams = LinearLayout.LayoutParams(0, dp(44), 1f).apply {
+            marginStart = dp(3); marginEnd = dp(3)
+        }
+        importRow.addView(makeControl("＋ Gênero") { createGenreFolder() }, actionButtonParams)
+        importRow.addView(makeControl("＋ Criar playlist") { createPlaylist() }, actionButtonParams)
+        importRow.addView(makeControl("＋ Importar música") { showImportOptions() }, actionButtonParams)
 
         searchInput = EditText(this).apply {
             hint = "Pesquisar nas músicas do aparelho"
@@ -209,7 +213,6 @@ class MainActivity : Activity() {
         val genreHeadingRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         val genreHeading = sectionHeading("GÊNEROS")
         genreHeadingRow.addView(genreHeading, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        genreHeadingRow.addView(makeControl("＋ Gênero") { createGenreFolder() })
         genreBar = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         val genreScroll = HorizontalScrollView(this).apply {
             isHorizontalScrollBarEnabled = false
