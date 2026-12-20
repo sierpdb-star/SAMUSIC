@@ -49,7 +49,6 @@ class MainActivity : Activity() {
     private lateinit var folderBar: LinearLayout
     private lateinit var libraryBar: LinearLayout
     private lateinit var librarySubBar: LinearLayout
-    private var librarySubMode = "Todas"
     private lateinit var listHeading: TextView
     private lateinit var nowPlaying: TextView
     private lateinit var miniTitle: TextView
@@ -1564,15 +1563,22 @@ class MainActivity : Activity() {
             }, filterParams())
         }
         librarySubBar.removeAllViews()
-        if (libraryMode == "Minhas músicas") {
-            listOf("Favoritos", "Artistas", "Álbuns", "Mais tocadas").forEach { label ->
-                librarySubBar.addView(makeFilterChip(label, librarySubMode == label) {
-                    librarySubMode = if (librarySubMode == label) "Todas" else label
-                    selectedArtist = "Todos"; selectedAlbum = "Todos"
-                    when (librarySubMode) { "Artistas" -> showArtistPicker(); "Álbuns" -> showAlbumPicker(); else -> renderTracks() }
-                    renderLibraryFilters(); renderTracks()
-                }, filterParams())
-            }
+        listOf("Favoritos", "Artistas", "Álbuns", "Mais tocadas").forEach { label ->
+            librarySubBar.addView(makeFilterChip(label, libraryMode == label) {
+                libraryMode = label
+                selectedGenre = "Todos"
+                selectedArtist = "Todos"
+                selectedAlbum = "Todos"
+                selectedPlaylist = ""
+                if (::searchInput.isInitialized) searchInput.setText("")
+                if (::listHeading.isInitialized) listHeading.text = label.uppercase()
+                renderLibraryFilters()
+                when (label) {
+                    "Artistas" -> showArtistPicker()
+                    "Álbuns" -> showAlbumPicker()
+                    else -> renderTracks()
+                }
+            }, filterParams())
         }
     }
 
@@ -1914,11 +1920,20 @@ class MainActivity : Activity() {
         val historyUris = (0 until history.length()).mapNotNull { history.optString(it).takeIf { value -> value.isNotBlank() } }.toSet()
         val playlists = loadPlaylists()
         val filtered = tracks.filter { track ->
+            val isRegularMusic = track.isMusic &&
+                track.folder != "Áudios do WhatsApp" &&
+                track.folder != "Músicas editadas" &&
+                !track.folder.contains("editad", ignoreCase = true) &&
+                !track.folder.contains("edited", ignoreCase = true)
             val inLibraryMode = when (libraryMode) {
-                "Minhas músicas" -> track.isMusic && track.folder != "Áudios do WhatsApp" && track.folder != "Músicas editadas"
+                "Minhas músicas", "Faixas", "Artistas", "Álbuns" -> isRegularMusic
                 "Áudios do WhatsApp" -> track.folder == "Áudios do WhatsApp"
-                "Outros áudios" -> !track.isMusic && track.folder != "Áudios do WhatsApp"
-                "Faixas" -> track.isMusic && track.folder != "Áudios do WhatsApp" && track.folder != "Músicas editadas"
+                "Outros áudios" -> !track.isMusic && track.folder != "Áudios do WhatsApp" &&
+                    track.folder != "Músicas editadas" &&
+                    !track.folder.contains("editad", ignoreCase = true) &&
+                    !track.folder.contains("edited", ignoreCase = true)
+                "Favoritos" -> track.uri.toString() in favorites
+                "Mais tocadas" -> track.uri.toString() in historyUris
                 else -> false
             }
             val matchesGenre = when (selectedGenre) {
@@ -1928,11 +1943,11 @@ class MainActivity : Activity() {
             }
             val matchesArtist = selectedArtist == "Todos" || track.artist.contains(selectedArtist, ignoreCase = true)
             val matchesAlbum = selectedAlbum == "Todos" || track.album.equals(selectedAlbum, ignoreCase = true)
-            inLibraryMode && matchesGenre && matchesArtist && matchesAlbum && (librarySubMode == "Todas" || when (librarySubMode) {
-                "Favoritos" -> track.uri.toString() in favorites
-                "Mais tocadas" -> track.uri.toString() in historyUris
-                else -> true
-            }) && (
+            inLibraryMode &&
+                (libraryMode == "Favoritos" || libraryMode == "Mais tocadas" || matchesGenre) &&
+                (libraryMode != "Artistas" || matchesArtist) &&
+                (libraryMode != "Álbuns" || matchesAlbum) &&
+                (libraryMode == "Favoritos" || libraryMode == "Mais tocadas" || libraryMode == "Artistas" || libraryMode == "Álbuns" || (matchesArtist && matchesAlbum)) && (
                 query.isBlank() ||
                     track.title.contains(query, ignoreCase = true) ||
                     track.artist.contains(query, ignoreCase = true) ||
