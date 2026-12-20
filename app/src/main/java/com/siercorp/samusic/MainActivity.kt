@@ -372,9 +372,17 @@ class MainActivity : Activity() {
             hint = "Como devemos chamar você?"
             setSingleLine(true)
             setText(prefs.getString("profile_name", "Perfil"))
+            textSize = 16f
+            setTextColor(0xFFFFFFFF.toInt())
+            setHintTextColor(0xFFB99ACD.toInt())
+            setPadding(dp(14), dp(12), dp(14), dp(12))
+            background = neonCard()
         }
         val photoButton = Button(this).apply {
             text = if (prefs.getString("profile_photo", null).isNullOrBlank()) "Adicionar foto do perfil" else "Trocar foto do perfil"
+            isAllCaps = false
+            setTextColor(0xFFF8EFFF.toInt())
+            background = neonCard()
             setOnClickListener {
                 val picker = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
                     addCategory(Intent.CATEGORY_OPENABLE)
@@ -386,12 +394,30 @@ class MainActivity : Activity() {
         }
         val content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(28, 8, 28, 0)
-            addView(photoButton)
-            addView(name)
+            setPadding(dp(18), dp(14), dp(18), dp(8))
+            setBackgroundColor(0xFF15101D.toInt())
+            addView(TextView(this@MainActivity).apply {
+                text = "FOTO DO PERFIL"
+                textSize = 11f
+                letterSpacing = 0.08f
+                setTextColor(0xFFCE55FF.toInt())
+                setPadding(0, 0, 0, dp(7))
+            })
+            addView(photoButton, LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = dp(14) })
+            addView(TextView(this@MainActivity).apply {
+                text = "NOME DO PERFIL"
+                textSize = 11f
+                letterSpacing = 0.08f
+                setTextColor(0xFFCE55FF.toInt())
+                setPadding(0, 0, 0, dp(7))
+            })
+            addView(name, LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            ))
         }
-        AlertDialog.Builder(this).setTitle("Perfil")
-            .setMessage("Escolha uma foto da galeria e personalize sua identificação.")
+        val dialog = AlertDialog.Builder(this).setTitle("Editar perfil")
             .setView(content)
             .setNeutralButton("Abrir SAMUSIC ID") { _, _ -> runSamusicId() }
             .setNegativeButton("Cancelar", null)
@@ -400,7 +426,14 @@ class MainActivity : Activity() {
                 prefs.edit().putString("profile_name", profileName).apply()
                 greeting.text = profileName
                 Toast.makeText(this, "Perfil atualizado.", Toast.LENGTH_SHORT).show()
-            }.show()
+            }.create()
+        dialog.setOnShowListener {
+            dialog.window?.setBackgroundDrawable(neonCard())
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE)?.setTextColor(0xFFCE55FF.toInt())
+            dialog.getButton(AlertDialog.BUTTON_NEGATIVE)?.setTextColor(0xFFD9B8F0.toInt())
+            dialog.getButton(AlertDialog.BUTTON_NEUTRAL)?.setTextColor(0xFFCE55FF.toInt())
+        }
+        dialog.show()
     }
 
     private fun showPlaybackSettings() {
