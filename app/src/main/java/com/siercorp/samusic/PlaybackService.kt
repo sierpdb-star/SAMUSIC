@@ -21,6 +21,7 @@ class PlaybackService : Service() {
         const val ACTION_TOGGLE = "com.siercorp.samusic.TOGGLE"
         const val ACTION_NEXT = "com.siercorp.samusic.NEXT"
         const val ACTION_PREVIOUS = "com.siercorp.samusic.PREVIOUS"
+        const val ACTION_TRACK_CHANGED = "com.siercorp.samusic.TRACK_CHANGED"
         const val EXTRA_URIS = "queue_uris"
         const val EXTRA_TITLES = "queue_titles"
         const val EXTRA_ARTISTS = "queue_artists"
@@ -71,6 +72,12 @@ class PlaybackService : Service() {
 
     private fun playCurrent() {
         if (uris.isEmpty()) { stopPlayback(); return }
+        sendBroadcast(Intent(ACTION_TRACK_CHANGED).apply {
+            setPackage(packageName)
+            putExtra(PlayerActivity.EXTRA_URI, uris.getOrNull(index) ?: "")
+            putExtra(PlayerActivity.EXTRA_TITLE, titles.getOrNull(index) ?: "SAMUSIC")
+            putExtra(PlayerActivity.EXTRA_ARTIST, artists.getOrNull(index) ?: "Sua música")
+        })
         player?.release()
         prepared = false
         albumArt = try {
