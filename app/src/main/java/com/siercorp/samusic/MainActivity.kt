@@ -38,7 +38,8 @@ data class Track(
     val genres: Set<String>,
     val folder: String,
     val uri: Uri,
-    val album: String = "Álbum desconhecido"
+    val album: String = "Álbum desconhecido",
+    val isMusic: Boolean = true
 )
 
 class MainActivity : Activity() {
@@ -204,16 +205,6 @@ class MainActivity : Activity() {
             isHorizontalScrollBarEnabled = false
             addView(libraryBar)
         }
-        val folderHeadingRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        val folderHeading = sectionHeading("ORIGEM DAS MÚSICAS")
-        folderHeadingRow.addView(folderHeading, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        folderHeadingRow.addView(makeControl("＋ Pasta") { createFolder() })
-        folderBar = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        val folderScroll = HorizontalScrollView(this).apply {
-            isHorizontalScrollBarEnabled = false
-            addView(folderBar)
-        }
-
         val genreHeadingRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         val genreHeading = sectionHeading("GÊNEROS")
         genreHeadingRow.addView(genreHeading, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
@@ -240,8 +231,6 @@ class MainActivity : Activity() {
         root.addView(searchInput, LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
         ).apply { topMargin = 14 })
-        root.addView(folderHeadingRow)
-        root.addView(folderScroll)
         root.addView(genreHeadingRow)
         root.addView(genreScroll)
         root.addView(heading)
@@ -993,7 +982,7 @@ class MainActivity : Activity() {
                 setDescription("Download autorizado • ${track.provider} • ${track.license}")
                 setMimeType("audio/$extension")
                 setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
-                setDestinationInExternalPublicDir(Environment.DIRECTORY_MUSIC, "SAMUSIC/ORIGEM DAS MÚSICAS/Downloads/$safeTitle.$extension")
+                setDestinationInExternalPublicDir(Environment.DIRECTORY_MUSIC, "SAMUSIC/Downloads/$safeTitle.$extension")
                 setAllowedOverMetered(true)
                 setAllowedOverRoaming(false)
             }
@@ -1308,7 +1297,8 @@ class MainActivity : Activity() {
             MediaStore.Audio.Media.TITLE,
             MediaStore.Audio.Media.ARTIST,
             MediaStore.Audio.Media.DATA,
-            MediaStore.Audio.Media.ALBUM
+            MediaStore.Audio.Media.ALBUM,
+            MediaStore.Audio.Media.IS_MUSIC
         ) + if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) arrayOf(MediaStore.MediaColumns.RELATIVE_PATH) else emptyArray()
         contentResolver.query(
             collection,
@@ -1323,6 +1313,7 @@ class MainActivity : Activity() {
             val pathColumn = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.DATA)
             val relativePathColumn = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) cursor.getColumnIndex(MediaStore.MediaColumns.RELATIVE_PATH) else -1
             val albumColumn = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.ALBUM)
+            val isMusicColumn = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.IS_MUSIC)
             while (cursor.moveToNext()) {
                 val id = cursor.getLong(idColumn)
                 val title = cursor.getString(titleColumn)?.takeIf { it.isNotBlank() } ?: "Faixa sem título"
@@ -1338,16 +1329,15 @@ class MainActivity : Activity() {
                 val customGenre = genreMap().optString(trackUri.toString(), "")
                 val finalGenres = if (customGenre.isNotBlank()) setOf(customGenre) else foundGenres
                 val album = cursor.getString(albumColumn)?.takeIf { it.isNotBlank() } ?: "Álbum desconhecido"
-                tracks.add(Track(id, title, artist, finalGenres, folder, trackUri, album))
+                val isMusic = cursor.getInt(isMusicColumn) != 0
+                tracks.add(Track(id, title, artist, finalGenres, folder, trackUri, album, isMusic))
             }
         }
 
         val availableGenres = tracks.flatMap { it.genres }.distinct()
         if (selectedGenre != "Todos" && selectedGenre !in availableGenres && selectedGenre != "Sem gênero") selectedGenre = "Todos"
-        val availableFolders = tracks.map { it.folder }.distinct()
-        if (selectedFolder != "Todas as músicas" && selectedFolder !in availableFolders) selectedFolder = "Todas as músicas"
+        if (libraryMode !in listOf("Minhas músicas", "Áudios do WhatsApp", "Outros áudios")) libraryMode = "Minhas músicas"
         renderLibraryFilters()
-        renderFolderFilters()
         renderGenreFilters()
         renderTracks()
         nowPlaying.text = if (tracks.isEmpty()) "Nenhuma música encontrada no aparelho"
@@ -1553,7 +1543,7 @@ class MainActivity : Activity() {
     private fun renderLibraryFilters() {
         if (!::libraryBar.isInitialized) return
         libraryBar.removeAllViews()
-        val modes = listOf("Todas as músicas", "Favoritas", "Histórico", "Artistas", "Álbuns", "Playlists")
+        val modes = listOf("Minhas músicas", "Áudios do WhatsApp", "Outros áudios")
         modes.forEach { mode ->
             libraryBar.addView(makeFilterChip(mode, libraryMode == mode) {
                 libraryMode = mode
@@ -1562,9 +1552,7 @@ class MainActivity : Activity() {
                 selectedPlaylist = ""
                 renderLibraryFilters()
                 renderTracks()
-                if (mode == "Artistas") showArtistPicker()
-                if (mode == "Álbuns") showAlbumPicker()
-                if (mode == "Playlists") showPlaylistPicker()
+
             }, filterParams())
         }
     }
@@ -1861,7 +1849,7 @@ class MainActivity : Activity() {
     private fun renderGenreFilters() {
         if (!::genreBar.isInitialized) return
         genreBar.removeAllViews()
-        val musicTracks = tracks.filter { belongsToAllMusic(it) }
+        val musicTracks = tracks.filter { it.isMusic && it.folder != "Áudios do WhatsApp" && it.folder != "Músicas editadas" }
         val names = (musicTracks.flatMap { it.genres } + prefs.getStringSet("custom_genres", emptySet()).orEmpty()).distinct().sortedBy { it.lowercase() }
         val options = listOf("Todos") + names + if (musicTracks.any { it.genres.isEmpty() }) listOf("Sem gênero") else emptyList()
         options.forEach { name ->
@@ -1908,12 +1896,10 @@ class MainActivity : Activity() {
         val playlists = loadPlaylists()
         val filtered = tracks.filter { track ->
             val inLibraryMode = when (libraryMode) {
-                "Favoritas" -> track.uri.toString() in favorites
-                "Histórico" -> track.uri.toString() in historyUris
-                "Artistas" -> selectedArtist == "Todos" || track.artist == selectedArtist
-                "Álbuns" -> selectedAlbum == "Todos" || track.album == selectedAlbum
-                "Playlists" -> selectedPlaylist.isNotBlank() && playlists[selectedPlaylist]?.contains(track.uri.toString()) == true
-                else -> true
+                "Minhas músicas" -> track.isMusic && track.folder != "Áudios do WhatsApp" && track.folder != "Músicas editadas"
+                "Áudios do WhatsApp" -> track.folder == "Áudios do WhatsApp"
+                "Outros áudios" -> !track.isMusic && track.folder != "Áudios do WhatsApp"
+                else -> false
             }
             val matchesGenre = when (selectedGenre) {
                 "Todos" -> true
@@ -1921,8 +1907,7 @@ class MainActivity : Activity() {
                 else -> selectedGenre in track.genres
             }
             val matchesArtist = selectedArtist == "Todos" || track.artist.contains(selectedArtist, ignoreCase = true)
-            val matchesFolder = if (selectedFolder == "Todas as músicas") belongsToAllMusic(track) else effectiveFolder(track) == selectedFolder || track.folder == selectedFolder
-            inLibraryMode && matchesGenre && matchesArtist && matchesFolder && (
+            inLibraryMode && matchesGenre && matchesArtist && (
                 query.isBlank() ||
                     track.title.contains(query, ignoreCase = true) ||
                     track.artist.contains(query, ignoreCase = true) ||
@@ -1995,12 +1980,12 @@ class MainActivity : Activity() {
             row.addView(TextView(this).apply {
                 text="⋮";textSize=23f;gravity=Gravity.CENTER;setTextColor(0xFFCE55FF.toInt())
                 setOnClickListener{
-                    val options = if (track.folder == "Áudios do WhatsApp") arrayOf("Transferir para minhas músicas", "Informações") else arrayOf("Mover para pasta","Definir gênero","Informações")
+                    val options = if (track.folder == "Áudios do WhatsApp") arrayOf("Transferir para minhas músicas", "Informações") else arrayOf("Definir gênero","Informações")
                     AlertDialog.Builder(this@MainActivity).setTitle(track.title)
                         .setItems(options){_,which->
                             if (track.folder == "Áudios do WhatsApp") {
                                 if (which == 0) transferWhatsAppAudio(track) else showTrackInfo(track)
-                            } else when(which){0->moveTrack(track);1->setTrackGenre(track);else->showTrackInfo(track)}
+                            } else when(which){0->setTrackGenre(track);else->showTrackInfo(track)}
                         }.show().apply{window?.setBackgroundDrawable(neonCard())}
                 }
             },LinearLayout.LayoutParams(dp(30),dp(56)))
