@@ -170,7 +170,7 @@ class MainActivity : Activity() {
         }
         val importRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
         importRow.addView(makeControl("＋ Criar playlist") { createPlaylist() }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(6) })
-        importRow.addView(makeControl("＋ Importar áudio") { chooseAudioFiles() }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        importRow.addView(makeControl("＋ Importar áudio") { showImportOptions() }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
 
         searchInput = EditText(this).apply {
             hint = "Pesquisar nas músicas do aparelho"
@@ -649,6 +649,91 @@ class MainActivity : Activity() {
 
     private fun showCloudCatalogInfo() {
         startActivity(Intent(this, CloudActivity::class.java))
+    }
+
+    private fun neonInput(hintText: String): EditText = EditText(this).apply {
+        hint = hintText
+        setSingleLine(true)
+        textSize = 15f
+        setTextColor(0xFFFFFFFF.toInt())
+        setHintTextColor(0xFFAA91BC.toInt())
+        setPadding(dp(12), dp(11), dp(12), dp(11))
+        background = neonCard()
+    }
+
+    private fun neonAction(label: String, action: () -> Unit) = TextView(this).apply {
+        text = label
+        textSize = 15f
+        gravity = Gravity.CENTER
+        setTextColor(0xFFF8EFFF.toInt())
+        setPadding(dp(12), dp(13), dp(12), dp(13))
+        background = neonCard()
+        setOnClickListener { action() }
+    }
+
+    private fun showImportOptions() {
+        val content = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16), dp(8), dp(16), dp(8))
+            setBackgroundColor(0xFF000000.toInt())
+        }
+        content.addView(TextView(this).apply {
+            text = "Como deseja importar seu áudio?"
+            textSize = 15f
+            gravity = Gravity.CENTER
+            setTextColor(0xFFFFFFFF.toInt())
+            setPadding(0, dp(4), 0, dp(14))
+        })
+        content.addView(neonAction("Extrair de arquivos") { chooseAudioFiles() },
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(10) })
+        content.addView(neonAction("Converter do YouTube") { showYoutubeImportDialog() },
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        AlertDialog.Builder(this).setTitle("Importar áudio").setView(content)
+            .setNegativeButton("Fechar", null).show().apply {
+                window?.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(0xFF000000.toInt()))
+                getButton(AlertDialog.BUTTON_NEGATIVE)?.setTextColor(0xFFCE55FF.toInt())
+            }
+    }
+
+    private fun showYoutubeImportDialog() {
+        val content = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16), dp(8), dp(16), dp(8))
+            setBackgroundColor(0xFF000000.toInt())
+        }
+        val query = neonInput("Nome da música, cantor ou álbum")
+        val link = neonInput("Cole aqui o link do YouTube")
+        content.addView(TextView(this).apply {
+            text = "Pesquise no YouTube e cole o link abaixo."
+            textSize = 13f
+            setTextColor(0xFFD8C5E8.toInt())
+            setPadding(0, 0, 0, dp(10))
+        })
+        content.addView(query, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(9) })
+        content.addView(neonAction("Pesquisar no YouTube") {
+            val term = query.text.toString().trim()
+            if (term.isBlank()) {
+                query.error = "Digite o nome da música ou artista"
+            } else {
+                val searchUri = Uri.parse("https://www.youtube.com/results?search_query=" + android.net.Uri.encode(term))
+                try { startActivity(Intent(Intent.ACTION_VIEW, searchUri)) }
+                catch (_: Exception) { Toast.makeText(this, "Não foi possível abrir o YouTube.", Toast.LENGTH_SHORT).show() }
+            }
+        }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(12) })
+        content.addView(link, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(10) })
+        content.addView(neonAction("Converter") {
+            val pasted = link.text.toString().trim()
+            if (pasted.isBlank() || !(pasted.contains("youtube.com/") || pasted.contains("youtu.be/"))) {
+                link.error = "Cole um link válido do YouTube"
+            } else {
+                Toast.makeText(this, "O SAMUSIC não baixa nem extrai áudio diretamente de links do YouTube. Use Extrair de arquivos para importar uma mídia disponível no aparelho.", Toast.LENGTH_LONG).show()
+            }
+        }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        AlertDialog.Builder(this).setTitle("Converter do YouTube").setView(content)
+            .setNegativeButton("Fechar", null).show().apply {
+                window?.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(0xFF000000.toInt()))
+                getButton(AlertDialog.BUTTON_NEGATIVE)?.setTextColor(0xFFCE55FF.toInt())
+            }
     }
 
     private fun chooseAudioFiles() {
