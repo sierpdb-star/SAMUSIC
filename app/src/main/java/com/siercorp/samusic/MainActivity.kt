@@ -1318,7 +1318,7 @@ class MainActivity : Activity() {
                 val artist = cursor.getString(artistColumn)?.takeIf { it.isNotBlank() } ?: "Artista desconhecido"
                 val path = cursor.getString(pathColumn).orEmpty()
                 val folder = canonicalFolderName(path.takeIf { it.isNotBlank() } ?: "Pasta desconhecida")
-                val foundGenres = genresByTrack[id]?.toSet().orEmpty()
+                val rawGenres = genresByTrack[id]?.toSet().orEmpty()\n                val foundGenres = rawGenres.map { canonicalGenre(it) }.toSet().ifEmpty {\n                    inferredGenre(title, artist, folder)?.let { setOf(it) } ?: emptySet()\n                }
                 val album = cursor.getString(albumColumn)?.takeIf { it.isNotBlank() } ?: "Álbum desconhecido"
                 tracks.add(Track(id, title, artist, foundGenres, folder, ContentUris.withAppendedId(collection, id), album))
             }
@@ -1403,6 +1403,64 @@ class MainActivity : Activity() {
             .replace(Regex("\\p{Mn}+"), "")
             .replace(Regex("[^a-z0-9]+"), " ")
             .trim()
+
+
+    private fun canonicalGenre(raw: String): String {
+        val n = normalizeMusicText(raw)
+        val aliases = mapOf(
+            "velhampb" to "MPB", "velho mpb" to "MPB", "velha mpb" to "MPB",
+            "mpb" to "MPB", "brasileira" to "MPB", "alceu valenca" to "MPB", "almir sater" to "MPB",
+            "alternativo" to "Arrocha", "nstanzinho" to "Arrocha",
+            "artist" to "Pagode", "sound track" to "Pagode", "soundtrack" to "Pagode",
+            "blues" to "Blues", "ac e music" to "Acé music", "ace music" to "Acé music", "axe music" to "Acé music",
+            "carnaval" to "Acé music", "brazil" to "Acé music", "e o tchan" to "Acé music",
+            "classical" to "Classical", "classical music" to "Classical", "volun" to "Classical",
+            "country" to "Sertanejo", "cowtry" to "Sertanejo", "sertanejo" to "Sertanejo",
+            "crist" to "Gospel", "gospel" to "Gospel", "gospel romantico" to "Gospel",
+            "religiosas" to "Gospel", "religiosa" to "Gospel", "musica religiosa" to "Gospel",
+            "desconhecido" to "Gospel",
+            "forro" to "Forró", "forro das antigas" to "Forró", "mastuz com leite" to "Forró", "mastruz com leite" to "Forró", "limao com mel" to "Forró",
+            "hip hop" to "Hip-Hop", "rap hip hop" to "Hip-Hop", "fat joe" to "Hip-Hop",
+            "rap" to "Rap",
+            "bar ao vermelho" to "Rock", "barao vermelho" to "Rock", "jota quest" to "Rock", "word" to "Rock", "rock" to "Rock",
+            "samba" to "Pagode", "samba e pagode" to "Pagode", "pagode" to "Pagode", "pagodes" to "Pagode",
+            "exalta samba" to "Pagode", "pique novo" to "Pagode",
+            "axe" to "Acé music", "netinho" to "Acé music",
+            "other" to "Outros", "unknown" to "Sertanejo"
+        )
+        return aliases[n] ?: raw.trim().replaceFirstChar { it.uppercase() }
+    }
+
+    private fun inferredGenre(title: String, artist: String, folder: String): String? {
+        val t = normalizeMusicText(title)
+        val a = normalizeMusicText(artist.substringBefore(Regex("(?i)\\\b(feat|ft|participacao|part)\\\b")))
+        val f = normalizeMusicText(folder)
+        val titleMap = mapOf(
+            "loucur a do teu coracao" to "Pagode",
+            "loucura do teu coracao" to "Pagode",
+            "fazendo paixao" to "Pagode",
+            "amar e" to "Pop",
+            "teu olhar" to "Pagode",
+            "se eu te pego eu te envergo" to "Pagode",
+            "de volta pro aconchego" to "MPB",
+            "pra vc acreditar" to "Pagode",
+            "gostoso demais" to "Acé music",
+            "where is the love" to "Hip-Hop romântico"
+        )
+        titleMap.entries.firstOrNull { (key, _) -> t.contains(normalizeMusicText(key)) }?.let { return it.value }
+        val artistMap = mapOf(
+            "ed sheeran" to "Internacional", "netinho" to "Acé music",
+            "alceu valenca" to "MPB", "almir sater" to "MPB",
+            "exalta samba" to "Pagode", "pique novo" to "Pagode",
+            "fat joe" to "Hip-Hop", "jota quest" to "Rock",
+            "barao vermelho" to "Rock", "mastruz com leite" to "Forró",
+            "limao com mel" to "Forró", "e o tchan" to "Acé music",
+            "nstanzinho" to "Arrocha"
+        )
+        artistMap.entries.firstOrNull { (key, _) -> a.contains(normalizeMusicText(key)) }?.let { return it.value }
+        if (f == "desconhecido" || f == "unknown") return "Gospel"
+        return null
+    }
 
     private fun canonicalFolderName(path: String): String {
         val segments = path.replace('\\', '/').split("/").filter { it.isNotBlank() }
@@ -1536,7 +1594,7 @@ class MainActivity : Activity() {
     }
 
     private fun showArtistPicker() {
-        val artists = tracks.map { it.artist }.distinct().sorted()
+        val artists = tracks.filter { selectedGenre == "Todos" || selectedGenre in it.genres }\n            .map { it.artist.substringBefore(Regex("(?i)\\\b(feat|ft|participacao|part)\\\b")).trim() }\n            .filter { it.isNotBlank() }.distinctBy { normalizeMusicText(it) }.sorted()
         if (artists.isEmpty()) return
         showNeonChoiceDialog("Escolher artista", listOf("Todos") + artists, selectedArtist) {
             selectedArtist = it
