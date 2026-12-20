@@ -42,8 +42,9 @@ class PlayerActivity : Activity() {
             setBackgroundColor(0xFF101018.toInt())
         }
         val art = ImageView(this).apply {
-            scaleType = ImageView.ScaleType.FIT_CENTER
-            setBackgroundColor(0xFF292033.toInt())
+            scaleType = ImageView.ScaleType.CENTER_CROP
+            setBackgroundColor(0xFF08060D.toInt())
+            contentDescription = "Capa da música ou identidade visual do SAMUSIC"
         }
         val uri = intent.getStringExtra(EXTRA_URI).orEmpty()
         try {
@@ -51,12 +52,21 @@ class PlayerActivity : Activity() {
                 val retriever = MediaMetadataRetriever()
                 retriever.setDataSource(this@PlayerActivity, Uri.parse(uri))
                 val bytes = retriever.embeddedPicture
-                if (bytes != null) art.setImageBitmap(BitmapFactory.decodeByteArray(bytes, 0, bytes.size))
-                else art.setImageResource(android.R.drawable.ic_media_play)
+                if (bytes != null) {
+                    art.scaleType = ImageView.ScaleType.FIT_CENTER
+                    art.setImageBitmap(BitmapFactory.decodeByteArray(bytes, 0, bytes.size))
+                } else {
+                    art.scaleType = ImageView.ScaleType.CENTER_CROP
+                    art.setImageResource(R.drawable.samusic_launcher)
+                }
                 retriever.release()
-            } else art.setImageResource(android.R.drawable.ic_media_play)
+            } else {
+                art.scaleType = ImageView.ScaleType.CENTER_CROP
+                art.setImageResource(R.drawable.samusic_launcher)
+            }
         } catch (_: Exception) {
-            art.setImageResource(android.R.drawable.ic_media_play)
+            art.scaleType = ImageView.ScaleType.CENTER_CROP
+            art.setImageResource(R.drawable.samusic_launcher)
         }
         root.addView(art, LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f
