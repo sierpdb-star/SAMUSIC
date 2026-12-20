@@ -53,7 +53,7 @@ class MainActivity : Activity() {
     private val artworkExecutor = Executors.newSingleThreadExecutor()
     private val tracks = mutableListOf<Track>()
     private var selectedGenre = "Todos"
-    private var selectedFolder = "Todas"
+    private var selectedFolder = "Todas as músicas"
     private var libraryMode = "Todas"
     private var selectedArtist = "Todos"
     private var selectedAlbum = "Todos"
@@ -722,6 +722,7 @@ class MainActivity : Activity() {
                     }
                 }
                 tracks.add(Track(importedId--, source.second, source.third, emptySet(), "Áudios transferidos", data.data!!))
+                selectedFolder = "Áudios transferidos"
                 renderFolderFilters()
                 renderGenreFilters()
                 renderTracks()
@@ -865,8 +866,7 @@ class MainActivity : Activity() {
                 val title = cursor.getString(titleColumn)?.takeIf { it.isNotBlank() } ?: "Faixa sem título"
                 val artist = cursor.getString(artistColumn)?.takeIf { it.isNotBlank() } ?: "Artista desconhecido"
                 val path = cursor.getString(pathColumn).orEmpty()
-                val folder = path.takeIf { it.isNotBlank() }?.let { File(it).parentFile?.name }
-                    ?.takeIf { it.isNotBlank() } ?: "Pasta desconhecida"
+                val folder = canonicalFolderName(path.takeIf { it.isNotBlank() } ?: "Pasta desconhecida")
                 val foundGenres = genresByTrack[id]?.toSet().orEmpty()
                 val album = cursor.getString(albumColumn)?.takeIf { it.isNotBlank() } ?: "Álbum desconhecido"
                 tracks.add(Track(id, title, artist, foundGenres, folder, ContentUris.withAppendedId(collection, id), album))
@@ -876,7 +876,7 @@ class MainActivity : Activity() {
         val availableGenres = tracks.flatMap { it.genres }.distinct()
         if (selectedGenre != "Todos" && selectedGenre !in availableGenres && selectedGenre != "Sem gênero") selectedGenre = "Todos"
         val availableFolders = tracks.map { it.folder }.distinct()
-        if (selectedFolder != "Todas" && selectedFolder !in availableFolders) selectedFolder = "Todas"
+        if (selectedFolder != "Todas as músicas" && selectedFolder !in availableFolders) selectedFolder = "Todas as músicas"
         renderLibraryFilters()
         renderFolderFilters()
         renderGenreFilters()
@@ -953,6 +953,23 @@ class MainActivity : Activity() {
             .replace(Regex("[^a-z0-9]+"), " ")
             .trim()
 
+    private fun canonicalFolderName(path: String): String {
+        val segments = path.replace('\\', '/').split("/").filter { it.isNotBlank() }
+        val normalizedPath = normalizeMusicText(segments.joinToString(" "))
+        val folder = normalizeMusicText(segments.lastOrNull().orEmpty())
+        if (normalizedPath.contains("whatsapp")) return "WhatsApp"
+        if (normalizedPath.contains("editada") || normalizedPath.contains("edited") || normalizedPath.contains("edits")) return "Músicas editadas"
+        if (folder in setOf("download", "downloads", "baixado", "baixados", "downloaded")) return "Downloads"
+        if (folder.contains("samba") || folder.contains("pagode")) return "Samba e Pagode"
+        if (folder.contains("hip hop") || folder.contains("hiphop") || folder == "rap" || folder.startsWith("rap ")) return "Rap / Hip-Hop"
+        if (folder.contains("universitario") && folder.contains("sertanejo")) return "Sertanejo Universitário"
+        if (folder.contains("sertanejo")) return "Sertanejo"
+        return segments.lastOrNull()?.takeIf { it.isNotBlank() } ?: "Pasta desconhecida"
+    }
+
+    private fun belongsToAllMusic(track: Track): Boolean =
+        track.folder != "WhatsApp" && track.folder != "Músicas editadas"
+
     private fun renderLibraryFilters() {
         if (!::libraryBar.isInitialized) return
         libraryBar.removeAllViews()
@@ -1022,7 +1039,7 @@ class MainActivity : Activity() {
                     val selected = tracks.filter { track ->
                         val query = searchInput.text.toString().trim()
                         (query.isBlank() || track.title.contains(query, true) || track.artist.contains(query, true)) &&
-                            (selectedFolder == "Todas" || track.folder == selectedFolder) &&
+                            (if (selectedFolder == "Todas as músicas") belongsToAllMusic(track) else track.folder == selectedFolder) &&
                             (selectedGenre == "Todos" || (selectedGenre == "Sem gênero" && track.genres.isEmpty()) || selectedGenre in track.genres)
                     }.map { it.uri.toString() }
                     if (selected.isEmpty()) {
@@ -1153,10 +1170,15 @@ class MainActivity : Activity() {
     private fun renderFolderFilters() {
         if (!::folderBar.isInitialized) return
         folderBar.removeAllViews()
-        val names = tracks.map { it.folder }.distinct().sortedBy { it.lowercase() }
-        val options = listOf("Todas") + names
+        val names = tracks.map { it.folder }.distinct()
+            .filterNot { it == "Áudios transferidos" || it == "WhatsApp" || it == "Músicas editadas" }
+            .sortedBy { it.lowercase() }
+        val options = listOf("Todas as músicas") +
+            (if (tracks.any { it.folder == "Áudios transferidos" }) listOf("Áudios transferidos") else emptyList()) +
+            names + (if (tracks.any { it.folder == "WhatsApp" }) listOf("WhatsApp") else emptyList()) +
+            (if (tracks.any { it.folder == "Músicas editadas" }) listOf("Músicas editadas") else emptyList())
         options.forEach { name ->
-            val count = if (name == "Todas") tracks.size else tracks.count { it.folder == name }
+            val count = if (name == "Todas as músicas") tracks.count { belongsToAllMusic(it) } else tracks.count { it.folder == name }
             val folderRow = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
@@ -1166,7 +1188,7 @@ class MainActivity : Activity() {
                 renderFolderFilters()
                 renderTracks()
             }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-            if (name != "Todas") {
+            if (name != "Todas as músicas") {
                 folderRow.addView(trashAction("Excluir pasta") {
                     val folderTracks = tracks.filter { it.folder == name }
                     confirmTrashTracks("a pasta $name", folderTracks.map { it.uri })
@@ -1235,7 +1257,7 @@ class MainActivity : Activity() {
                 "Sem gênero" -> track.genres.isEmpty()
                 else -> selectedGenre in track.genres
             }
-            val matchesFolder = selectedFolder == "Todas" || track.folder == selectedFolder
+            val matchesFolder = if (selectedFolder == "Todas as músicas") belongsToAllMusic(track) else track.folder == selectedFolder
             inLibraryMode && matchesGenre && matchesFolder && (
                 query.isBlank() ||
                     track.title.contains(query, ignoreCase = true) ||
