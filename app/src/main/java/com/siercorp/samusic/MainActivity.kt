@@ -55,6 +55,9 @@ class MainActivity : Activity() {
     private lateinit var miniArtist: TextView
     private lateinit var miniArt: ImageView
     private lateinit var miniPanel: LinearLayout
+    private lateinit var playbackModeBar: LinearLayout
+    private var playbackMode = "ALL"
+    private var visibleTracks = mutableListOf<Track>()
     private lateinit var searchInput: EditText
     private lateinit var greeting: TextView
     private lateinit var profileAvatar: ImageView
@@ -228,6 +231,32 @@ class MainActivity : Activity() {
         root.addView(brandHeader)
         root.addView(header)
         root.addView(nowPlaying)
+        playbackModeBar = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
+        listOf("1×", "EVER", "ALL", "ALEATÓRIO").forEach { mode ->
+            val button = Button(this).apply {
+                text = mode
+                isAllCaps = false
+                textSize = 10f
+                minHeight = 0
+                minimumHeight = 0
+                setPadding(dp(2), 0, dp(2), 0)
+                setTextColor(0xFFF4E9FF.toInt())
+                background = neonCard()
+                setOnClickListener {
+                    playbackMode = mode
+                    prefs.edit().putString("playback_mode", mode).apply()
+                    refreshPlaybackModeButtons()
+                    startService(Intent(this@MainActivity, PlaybackService::class.java)
+                        .setAction(PlaybackService.ACTION_SET_MODE).putExtra(PlaybackService.EXTRA_MODE, mode))
+                }
+            }
+            playbackModeBar.addView(button, LinearLayout.LayoutParams(0, dp(34), 1f).apply {
+                marginStart = dp(3); marginEnd = dp(3)
+            })
+        }
+        playbackMode = prefs.getString("playback_mode", "ALL") ?: "ALL"
+        refreshPlaybackModeButtons()
+        root.addView(playbackModeBar)
         root.addView(importRow)
         root.addView(libraryHeading)
         root.addView(libraryBar, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
@@ -265,6 +294,20 @@ class MainActivity : Activity() {
         miniPanel.addView(makeControl("⏭") { playRelative(1) })
         root.addView(miniPanel, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(41) })
         setContentView(root)
+    }
+
+    private fun refreshPlaybackModeButtons() {
+        if (!::playbackModeBar.isInitialized) return
+        for (i in 0 until playbackModeBar.childCount) {
+            val button = playbackModeBar.getChildAt(i) as? Button ?: continue
+            val selected = button.text.toString() == playbackMode
+            button.setTextColor(if (selected) 0xFFFFFFFF.toInt() else 0xFFD8C8E8.toInt())
+            button.background = android.graphics.drawable.GradientDrawable().apply {
+                setColor(if (selected) 0xFF7040A0.toInt() else 0xFF191321.toInt())
+                cornerRadius = dp(9).toFloat()
+                setStroke(dp(if (selected) 2 else 1), 0xFFB64DFF.toInt())
+            }
+        }
     }
 
     private fun dp(value: Int): Int = (resources.displayMetrics.density * value).toInt()
@@ -2020,6 +2063,7 @@ class MainActivity : Activity() {
             })
             return
         }
+        visibleTracks = filtered.toMutableList()
         filtered.forEach { track ->
             val row = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
@@ -2101,13 +2145,15 @@ class MainActivity : Activity() {
         prefs.edit().putString("history", org.json.JSONArray(ordered.take(100)).toString()).apply()
         nowPlaying.text = "Tocando: ${track.title} — ${track.artist}"
         updateMiniPlayer(track)
-        val index = tracks.indexOfFirst { it.id == track.id }.coerceAtLeast(0)
+        val queue = visibleTracks.takeIf { it.isNotEmpty() && it.any { item -> item.id == track.id } } ?: tracks
+        val index = queue.indexOfFirst { it.id == track.id }.coerceAtLeast(0)
         val intent = android.content.Intent(this, PlaybackService::class.java).apply {
             action = PlaybackService.ACTION_PLAY
-            putStringArrayListExtra(PlaybackService.EXTRA_URIS, ArrayList(tracks.map { it.uri.toString() }))
-            putStringArrayListExtra(PlaybackService.EXTRA_TITLES, ArrayList(tracks.map { it.title }))
-            putStringArrayListExtra(PlaybackService.EXTRA_ARTISTS, ArrayList(tracks.map { it.artist }))
+            putStringArrayListExtra(PlaybackService.EXTRA_URIS, ArrayList(queue.map { it.uri.toString() }))
+            putStringArrayListExtra(PlaybackService.EXTRA_TITLES, ArrayList(queue.map { it.title }))
+            putStringArrayListExtra(PlaybackService.EXTRA_ARTISTS, ArrayList(queue.map { it.artist }))
             putExtra(PlaybackService.EXTRA_INDEX, index)
+            putExtra(PlaybackService.EXTRA_MODE, playbackMode)
         }
         if (Build.VERSION.SDK_INT >= 26) startForegroundService(intent) else startService(intent)
     }
