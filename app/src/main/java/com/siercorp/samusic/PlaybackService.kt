@@ -26,6 +26,8 @@ class PlaybackService : Service() {
         const val EXTRA_TITLES = "queue_titles"
         const val EXTRA_ARTISTS = "queue_artists"
         const val EXTRA_INDEX = "queue_index"
+        const val EXTRA_MODE = "playback_mode"
+        const val ACTION_SET_MODE = "com.siercorp.samusic.SET_MODE"
         private const val CHANNEL_ID = "samusic_playback"
         private const val NOTIFICATION_ID = 3107
     }
@@ -36,6 +38,10 @@ class PlaybackService : Service() {
     private var titles = arrayListOf<String>()
     private var artists = arrayListOf<String>()
     private var index = 0
+    private var mode = "ALL"
+    private var repeatOneCount = 0
+    private var order = mutableListOf<Int>()
+    private var orderPosition = 0
     private var prepared = false
     private var albumArt: android.graphics.Bitmap? = null
 
@@ -60,10 +66,19 @@ class PlaybackService : Service() {
                 titles = intent.getStringArrayListExtra(EXTRA_TITLES) ?: arrayListOf()
                 artists = intent.getStringArrayListExtra(EXTRA_ARTISTS) ?: arrayListOf()
                 index = intent.getIntExtra(EXTRA_INDEX, 0).coerceIn(0, (uris.size - 1).coerceAtLeast(0))
+                mode = intent.getStringExtra(EXTRA_MODE) ?: mode
+                repeatOneCount = 0
+                rebuildOrder()
                 startForeground(NOTIFICATION_ID, buildNotification())
                 playCurrent()
             }
             ACTION_TOGGLE -> if (player?.isPlaying == true) pausePlayback() else resumePlayback()
+            ACTION_SET_MODE -> {
+                mode = intent.getStringExtra(EXTRA_MODE) ?: mode
+                repeatOneCount = 0
+                rebuildOrder()
+                updateNotification()
+            }
             ACTION_NEXT -> skip(1)
             ACTION_PREVIOUS -> skip(-1)
         }
@@ -94,7 +109,18 @@ class PlaybackService : Service() {
                 updateSession(PlaybackState.STATE_PLAYING)
                 updateNotification()
             }
-            setOnCompletionListener { skip(1) }
+            setOnCompletionListener {
+                when (mode) {
+                    "1×" -> {
+                        if (repeatOneCount == 0) {
+                            repeatOneCount++
+                            playCurrent()
+                        } else { repeatOneCount = 0; skip(1) }
+                    }
+                    "EVER" -> playCurrent()
+                    else -> { repeatOneCount = 0; skip(1) }
+                }
+            }
             setOnErrorListener { _, _, _ -> stopPlayback(); true }
             try {
                 setDataSource(this@PlaybackService, Uri.parse(uris[index]))
@@ -119,9 +145,31 @@ class PlaybackService : Service() {
         updateNotification()
     }
 
+    private fun rebuildOrder() {
+        order = uris.indices.toMutableList()
+        if (mode == "ALEATÓRIO" && order.size > 1) {
+            order.remove(index)
+            order.shuffle()
+            order.add(0, index)
+        }
+        orderPosition = order.indexOf(index).coerceAtLeast(0)
+    }
+
     private fun skip(delta: Int) {
         if (uris.isEmpty()) return
-        index = (index + delta + uris.size) % uris.size
+        if (order.isEmpty()) rebuildOrder()
+        val nextPosition = orderPosition + delta
+        if (nextPosition !in order.indices) {
+            if (mode == "ALL" || mode == "ALEATÓRIO") {
+                if (mode == "ALEATÓRIO") rebuildOrder() else orderPosition = if (delta > 0) -1 else order.size
+                orderPosition = (orderPosition + delta + order.size) % order.size
+            } else {
+                if (nextPosition >= order.size) { stopPlayback(); return }
+                orderPosition = 0
+            }
+        } else orderPosition = nextPosition
+        index = order[orderPosition]
+        repeatOneCount = 0
         playCurrent()
     }
 
