@@ -694,6 +694,8 @@ class MainActivity : Activity() {
             LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(10) })
         content.addView(neonAction("Pesquisar e baixar músicas autorizadas") { showLicensedMusicSearch() },
             LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(10) })
+        content.addView(neonAction("Histórico de downloads") { showDownloadHistory() },
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(10) })
         content.addView(neonAction("Converter do YouTube") { showYoutubeImportDialog() },
             LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         AlertDialog.Builder(this).setTitle("Importar áudio").setView(content)
@@ -737,49 +739,51 @@ class MainActivity : Activity() {
     }
 
     private fun searchLicensedAudio(term: String) {
-        Toast.makeText(this, "Pesquisando músicas com licença comercial...", Toast.LENGTH_SHORT).show()
+        Toast.makeText(this, "Pesquisando no serviço SAMUSIC...", Toast.LENGTH_SHORT).show()
         Thread {
             var failure: String? = null
             val results = mutableListOf<LicensedAudio>()
             try {
-                val encoded = URLEncoder.encode(term, "UTF-8")
-                val endpoint = URL("https://api.openverse.org/v1/audio/?q=$encoded&category=music&license_type=commercial&page_size=20")
+                val endpoint = URL("https://tpnpmfvplkkomzgkzivk.supabase.co/functions/v1/samusic-audio")
                 val connection = (endpoint.openConnection() as HttpURLConnection).apply {
-                    requestMethod = "GET"
+                    requestMethod = "POST"
                     connectTimeout = 15000
-                    readTimeout = 20000
+                    readTimeout = 25000
+                    doOutput = true
+                    setRequestProperty("Content-Type", "application/json")
                     setRequestProperty("Accept", "application/json")
-                    setRequestProperty("User-Agent", "SAMUSIC-Android/1.0 SIER-CORP")
+                    setRequestProperty("apikey", "sb_publishable_cSzrnPP48nytGtz0DDia-g_s5RFiGOc")
+                    setRequestProperty("Authorization", "Bearer sb_publishable_cSzrnPP48nytGtz0DDia-g_s5RFiGOc")
                 }
                 try {
-                    if (connection.responseCode !in 200..299) throw Exception("Catálogo respondeu HTTP ${connection.responseCode}")
+                    val payload = JSONObject().put("action", "search").put("query", term).toString()
+                    connection.outputStream.use { it.write(payload.toByteArray(Charsets.UTF_8)) }
+                    if (connection.responseCode !in 200..299) {
+                        val errorBody = connection.errorStream?.bufferedReader()?.use { it.readText() }.orEmpty()
+                        throw Exception(JSONObject(errorBody).optString("error").ifBlank { "Serviço respondeu HTTP ${connection.responseCode}" })
+                    }
                     val body = connection.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
                     val array = JSONObject(body).optJSONArray("results")
                     if (array != null) for (i in 0 until array.length()) {
                         val item = array.optJSONObject(i) ?: continue
-                        val license = item.optString("license").lowercase()
-                        val licenseType = item.optString("license_type").lowercase()
-                        val audioUrl = item.optString("url")
-                        val fileType = item.optString("filetype").lowercase()
-                        if (license !in setOf("cc0", "pdm", "by", "by-sa")) continue
-                        if (licenseType.isNotBlank() && licenseType != "commercial") continue
-                        if (!audioUrl.startsWith("https://") || fileType !in setOf("mp3", "mpeg", "ogg", "wav", "flac", "m4a")) continue
                         results.add(LicensedAudio(
                             item.optString("title").ifBlank { "Faixa sem título" },
-                            item.optString("creator").ifBlank { "Autor não informado" },
-                            license.uppercase() + (item.optString("license_version").takeIf { it.isNotBlank() }?.let { " $it" } ?: ""),
-                            item.optString("license_url"), audioUrl,
-                            item.optString("foreign_landing_url"), fileType
+                            item.optString("artist").ifBlank { "Autor não informado" },
+                            item.optString("license"),
+                            item.optString("license_url"),
+                            item.optString("audio_url"),
+                            item.optString("source_page"),
+                            item.optString("file_type")
                         ))
                     }
                 } finally { connection.disconnect() }
             } catch (e: Exception) {
-                failure = e.message ?: "Falha ao consultar o catálogo."
+                failure = e.message ?: "Falha ao consultar o serviço SAMUSIC."
             }
             runOnUiThread {
                 when {
                     failure != null -> Toast.makeText(this, "Não foi possível pesquisar: $failure", Toast.LENGTH_LONG).show()
-                    results.isEmpty() -> Toast.makeText(this, "Nenhuma faixa compatível encontrada. Tente outro termo.", Toast.LENGTH_LONG).show()
+                    results.isEmpty() -> Toast.makeText(this, "Nenhuma faixa autorizada encontrada. Tente outro termo.", Toast.LENGTH_LONG).show()
                     else -> showLicensedAudioResults(results)
                 }
             }
@@ -840,11 +844,77 @@ class MainActivity : Activity() {
                 setAllowedOverRoaming(false)
             }
             val manager = getSystemService(DOWNLOAD_SERVICE) as DownloadManager
-            manager.enqueue(request)
-            Toast.makeText(this, "Download iniciado. O arquivo será salvo em Música/SAMUSIC.", Toast.LENGTH_LONG).show()
+            val downloadId = manager.enqueue(request)
+            val history = org.json.JSONArray(prefs.getString("download_history", "[]") ?: "[]")
+            history.put(JSONObject()
+                .put("id", downloadId)
+                .put("title", track.title)
+                .put("artist", track.creator)
+                .put("license", track.license)
+                .put("file", "Música/SAMUSIC/$safeTitle.$extension")
+                .put("date", System.currentTimeMillis()))
+            prefs.edit().putString("download_history", history.toString()).apply()
+            Toast.makeText(this, "Download iniciado. Acompanhe o progresso na notificação ou no histórico.", Toast.LENGTH_LONG).show()
         } catch (e: Exception) {
             Toast.makeText(this, "Não foi possível iniciar o download: ${e.message}", Toast.LENGTH_LONG).show()
         }
+    }
+
+    private fun showDownloadHistory() {
+        val history = org.json.JSONArray(prefs.getString("download_history", "[]") ?: "[]")
+        val content = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(12), dp(8), dp(12), dp(8))
+            setBackgroundColor(0xFF000000.toInt())
+        }
+        if (history.length() == 0) {
+            content.addView(TextView(this).apply {
+                text = "Nenhum download realizado ainda."
+                setTextColor(0xFFD8C5E8.toInt())
+                setPadding(0, dp(12), 0, dp(12))
+            })
+        }
+        for (i in history.length() - 1 downTo 0) {
+            val item = history.optJSONObject(i) ?: continue
+            val id = item.optLong("id")
+            val query = (getSystemService(DOWNLOAD_SERVICE) as DownloadManager).query(
+                DownloadManager.Query().setFilterById(id)
+            )
+            var status = "Na fila"
+            var progress = 0
+            query.use { cursor ->
+                if (cursor.moveToFirst()) {
+                    val statusCol = cursor.getColumnIndex(DownloadManager.COLUMN_STATUS)
+                    val totalCol = cursor.getColumnIndex(DownloadManager.COLUMN_TOTAL_SIZE_BYTES)
+                    val currentCol = cursor.getColumnIndex(DownloadManager.COLUMN_BYTES_DOWNLOADED_SO_FAR)
+                    val state = if (statusCol >= 0) cursor.getInt(statusCol) else -1
+                    val total = if (totalCol >= 0) cursor.getLong(totalCol) else -1L
+                    val current = if (currentCol >= 0) cursor.getLong(currentCol) else 0L
+                    progress = if (total > 0) ((current * 100) / total).toInt() else 0
+                    status = when (state) {
+                        DownloadManager.STATUS_SUCCESSFUL -> "Concluído"
+                        DownloadManager.STATUS_RUNNING -> "Baixando • $progress%"
+                        DownloadManager.STATUS_PENDING -> "Aguardando"
+                        DownloadManager.STATUS_PAUSED -> "Pausado"
+                        DownloadManager.STATUS_FAILED -> "Falhou"
+                        else -> "Indisponível"
+                    }
+                } else status = "Registro antigo"
+            }
+            content.addView(TextView(this).apply {
+                text = "${item.optString("title")}\n${item.optString("artist")} • $status\n${item.optString("file")}"
+                textSize = 13f
+                setTextColor(0xFFF4E9FF.toInt())
+                setPadding(dp(12), dp(10), dp(12), dp(10))
+                background = neonCard()
+            }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(8) })
+        }
+        AlertDialog.Builder(this).setTitle("Histórico de downloads").setView(ScrollView(this).apply { addView(content) })
+            .setPositiveButton("Atualizar", null).setNegativeButton("Fechar", null).show().apply {
+                window?.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(0xFF000000.toInt()))
+                getButton(AlertDialog.BUTTON_NEGATIVE)?.setTextColor(0xFFCE55FF.toInt())
+                getButton(AlertDialog.BUTTON_POSITIVE)?.setTextColor(0xFFCE55FF.toInt())
+            }
     }
 
     private fun showYoutubeImportDialog() {
