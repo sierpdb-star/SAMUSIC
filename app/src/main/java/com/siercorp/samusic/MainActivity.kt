@@ -1309,7 +1309,7 @@ class MainActivity : Activity() {
             MediaStore.Audio.Media.ARTIST,
             MediaStore.Audio.Media.DATA,
             MediaStore.Audio.Media.ALBUM
-        )
+        ) + if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) arrayOf(MediaStore.MediaColumns.RELATIVE_PATH) else emptyArray()
         contentResolver.query(
             collection,
             projection,
@@ -1321,13 +1321,15 @@ class MainActivity : Activity() {
             val titleColumn = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.TITLE)
             val artistColumn = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.ARTIST)
             val pathColumn = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.DATA)
+            val relativePathColumn = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) cursor.getColumnIndex(MediaStore.MediaColumns.RELATIVE_PATH) else -1
             val albumColumn = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.ALBUM)
             while (cursor.moveToNext()) {
                 val id = cursor.getLong(idColumn)
                 val title = cursor.getString(titleColumn)?.takeIf { it.isNotBlank() } ?: "Faixa sem título"
                 val artist = cursor.getString(artistColumn)?.takeIf { it.isNotBlank() } ?: "Artista desconhecido"
                 val path = cursor.getString(pathColumn).orEmpty()
-                val folder = canonicalFolderName(path.takeIf { it.isNotBlank() } ?: "Pasta desconhecida")
+                val relativePath = if (relativePathColumn >= 0) cursor.getString(relativePathColumn).orEmpty() else ""
+                val folder = canonicalFolderName(listOf(relativePath, path).filter { it.isNotBlank() }.joinToString("/").ifBlank { "Pasta desconhecida" })
                 val rawGenres = genresByTrack[id]?.toSet().orEmpty()
                 val inferred = inferredGenre(title, artist, folder)
                 val foundGenres = inferred?.let { setOf(it) }
@@ -1436,7 +1438,7 @@ class MainActivity : Activity() {
             "religiosas" to "Gospel", "religiosa" to "Gospel", "musica religiosa" to "Gospel",
             "desconhecido" to "Gospel",
             "forro" to "Forró", "forro das antigas" to "Forró", "mastuz com leite" to "Forró", "mastruz com leite" to "Forró", "limao com mel" to "Forró",
-            "hip hop" to "Hip-Hop", "rap hip hop" to "Hip-Hop", "fat joe" to "Hip-Hop",
+            "hip hop" to "Hip-Hop", "rap hip hop" to "Rap", "fat joe" to "Hip-Hop",
             "rap" to "Rap",
             "bar ao vermelho" to "Rock", "barao vermelho" to "Rock", "jota quest" to "Rock", "word" to "Rock", "rock" to "Rock",
             "samba" to "Pagode", "samba e pagode" to "Pagode", "pagode" to "Pagode", "pagodes" to "Pagode",
@@ -1501,10 +1503,57 @@ class MainActivity : Activity() {
     private fun belongsToAllMusic(track: Track): Boolean =
         track.folder != "Áudios do WhatsApp" && track.folder != "Músicas editadas"
 
+    private fun transferWhatsAppAudio(track: Track) {
+        try {
+            val originalName = queryDisplayName(track.uri)
+            val extension = originalName.substringAfterLast(".", "mp3").lowercase().takeIf { it.matches(Regex("[a-z0-9]{2,5}")) } ?: "mp3"
+            val safeTitle = (track.title + " - " + track.artist).replace(Regex("[^A-Za-z0-9 _-]"), "").trim().take(90).ifBlank { "Audio transferido" }
+            val fileName = safeTitle + "." + extension
+            val relativeFolder = Environment.DIRECTORY_MUSIC + "/SAMUSIC/Áudios transferidos"
+            val values = android.content.ContentValues().apply {
+                put(MediaStore.Audio.Media.DISPLAY_NAME, fileName)
+                put(MediaStore.Audio.Media.TITLE, track.title)
+                put(MediaStore.Audio.Media.ARTIST, track.artist)
+                put(MediaStore.Audio.Media.MIME_TYPE, contentResolver.getType(track.uri) ?: "audio/mpeg")
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    put(MediaStore.MediaColumns.RELATIVE_PATH, relativeFolder)
+                    put(MediaStore.MediaColumns.IS_PENDING, 1)
+                } else {
+                    val dir = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MUSIC), "SAMUSIC/Áudios transferidos")
+                    if (!dir.exists()) dir.mkdirs()
+                    put(MediaStore.Audio.Media.DATA, File(dir, fileName).absolutePath)
+                }
+            }
+            val destination = contentResolver.insert(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, values)
+                ?: throw IllegalStateException("Não foi possível criar o arquivo na biblioteca.")
+            try {
+                val input = contentResolver.openInputStream(track.uri) ?: throw IllegalStateException("Não foi possível ler o áudio original.")
+                val output = contentResolver.openOutputStream(destination, "w") ?: throw IllegalStateException("Não foi possível gravar a cópia.")
+                input.use { source -> output.use { target -> source.copyTo(target) } }
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    val ready = android.content.ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }
+                    contentResolver.update(destination, ready, null, null)
+                }
+            } catch (error: Exception) {
+                contentResolver.delete(destination, null, null)
+                throw error
+            }
+            val newId = destination.lastPathSegment?.toLongOrNull() ?: importedId--
+            tracks.add(Track(newId, track.title, track.artist, track.genres, "Áudios transferidos", destination, track.album))
+            selectedFolder = "Áudios transferidos"
+            renderFolderFilters()
+            renderGenreFilters()
+            renderTracks()
+            Toast.makeText(this, "Áudio copiado para Áudios transferidos. O original do WhatsApp foi preservado.", Toast.LENGTH_LONG).show()
+        } catch (error: Exception) {
+            Toast.makeText(this, "Não foi possível transferir o áudio: " + (error.message ?: "erro desconhecido"), Toast.LENGTH_LONG).show()
+        }
+    }
+
     private fun renderLibraryFilters() {
         if (!::libraryBar.isInitialized) return
         libraryBar.removeAllViews()
-        val modes = listOf("Todas", "Favoritas", "Histórico", "Artistas", "Álbuns", "Playlists")
+        val modes = listOf("Todas as músicas", "Favoritas", "Histórico", "Artistas", "Álbuns", "Playlists")
         modes.forEach { mode ->
             libraryBar.addView(makeFilterChip(mode, libraryMode == mode) {
                 libraryMode = mode
@@ -1780,8 +1829,9 @@ class MainActivity : Activity() {
     private fun renderFolderFilters() {
         if(!::folderBar.isInitialized)return
         folderBar.removeAllViews()
-        val names=(tracks.map{it.folder}+customFolders()).distinct().sorted()
-        (listOf("Todas as músicas")+names).forEach{name->
+        val rawNames = (listOf("Áudios transferidos") + tracks.map { it.folder } + customFolders()).distinct()
+        val names = listOf("Áudios transferidos") + rawNames.filter { it != "Áudios transferidos" && it != "Todas as músicas" }.sorted()
+        (names.take(1) + listOf("Todas as músicas") + names.drop(1)).forEach{name->
             val count=if(name=="Todas as músicas")tracks.count{belongsToAllMusic(it)}else tracks.count{effectiveFolder(it)==name||it.folder==name}
             val chip=makeFilterChip("$name ($count)",selectedFolder==name){selectedFolder=name;renderFolderFilters();renderTracks()}
             chip.setOnLongClickListener{folderActions(name,name in customFolders());true}
@@ -1924,9 +1974,15 @@ class MainActivity : Activity() {
             }, LinearLayout.LayoutParams(dp(30), dp(56)))
             row.addView(TextView(this).apply {
                 text="⋮";textSize=23f;gravity=Gravity.CENTER;setTextColor(0xFFCE55FF.toInt())
-                setOnClickListener{AlertDialog.Builder(this@MainActivity).setTitle(track.title)
-                    .setItems(arrayOf("Mover para pasta","Definir gênero","Informações")){_,which->when(which){0->moveTrack(track);1->setTrackGenre(track);else->showTrackInfo(track)}}
-                    .show().apply{window?.setBackgroundDrawable(neonCard())}}
+                setOnClickListener{
+                    val options = if (track.folder == "Áudios do WhatsApp") arrayOf("Transferir para minhas músicas", "Informações") else arrayOf("Mover para pasta","Definir gênero","Informações")
+                    AlertDialog.Builder(this@MainActivity).setTitle(track.title)
+                        .setItems(options){_,which->
+                            if (track.folder == "Áudios do WhatsApp") {
+                                if (which == 0) transferWhatsAppAudio(track) else showTrackInfo(track)
+                            } else when(which){0->moveTrack(track);1->setTrackGenre(track);else->showTrackInfo(track)}
+                        }.show().apply{window?.setBackgroundDrawable(neonCard())}
+                }
             },LinearLayout.LayoutParams(dp(30),dp(56)))
             row.addView(trashAction("Excluir ${track.title}") {
                 confirmTrashTracks(track.title, listOf(track.uri))
