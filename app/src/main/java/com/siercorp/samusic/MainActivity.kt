@@ -231,17 +231,26 @@ class MainActivity : Activity() {
         root.addView(brandHeader)
         root.addView(header)
         root.addView(nowPlaying)
-        playbackModeBar = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
-        listOf("1×", "EVER", "ALL", "ALEATÓRIO").forEach { mode ->
-            val button = Button(this).apply {
-                text = mode
-                isAllCaps = false
-                textSize = 10f
-                minHeight = 0
-                minimumHeight = 0
-                setPadding(dp(2), 0, dp(2), 0)
-                setTextColor(0xFFF4E9FF.toInt())
-                background = neonCard()
+        playbackModeBar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+            visibility = android.view.View.GONE
+            setPadding(dp(4), dp(2), dp(4), dp(2))
+        }
+        listOf("↻¹" to "1×", "∞" to "EVER", "↻" to "ALL", "⤨" to "ALEATÓRIO").forEach { (symbol, mode) ->
+            val button = TextView(this).apply {
+                text = symbol
+                tag = mode
+                contentDescription = when (mode) {
+                    "1×" -> "Repetir uma vez"
+                    "EVER" -> "Repetir música continuamente"
+                    "ALL" -> "Repetir lista"
+                    else -> "Reprodução aleatória"
+                }
+                gravity = Gravity.CENTER
+                textSize = 21f
+                setPadding(dp(8), 0, dp(8), 0)
+                setTextColor(0xFFD8C8E8.toInt())
                 setOnClickListener {
                     playbackMode = mode
                     prefs.edit().putString("playback_mode", mode).apply()
@@ -250,13 +259,10 @@ class MainActivity : Activity() {
                         .setAction(PlaybackService.ACTION_SET_MODE).putExtra(PlaybackService.EXTRA_MODE, mode))
                 }
             }
-            playbackModeBar.addView(button, LinearLayout.LayoutParams(0, dp(34), 1f).apply {
-                marginStart = dp(3); marginEnd = dp(3)
-            })
+            playbackModeBar.addView(button, LinearLayout.LayoutParams(0, dp(34), 1f))
         }
         playbackMode = prefs.getString("playback_mode", "ALL") ?: "ALL"
         refreshPlaybackModeButtons()
-        root.addView(playbackModeBar)
         root.addView(importRow)
         root.addView(libraryHeading)
         root.addView(libraryBar, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
@@ -270,28 +276,34 @@ class MainActivity : Activity() {
             ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f
         ))
         miniPanel = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(10, 8, 10, 8)
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            setPadding(10, 6, 10, 8)
             setBackgroundColor(0xFF21182D.toInt())
             visibility = android.view.View.GONE
+        }
+        miniPanel.addView(playbackModeBar, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(34)))
+        val miniPlayerRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
         }
         miniArt = ImageView(this).apply {
             scaleType = ImageView.ScaleType.CENTER_CROP
             setBackgroundColor(0xFF39264F.toInt())
             setOnClickListener { showFullScreenPlayer() }
         }
-        miniPanel.addView(miniArt, LinearLayout.LayoutParams(52, 52))
+        miniPlayerRow.addView(miniArt, LinearLayout.LayoutParams(52, 52))
         val miniText = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(10, 0, 6, 0) }
         miniTitle = TextView(this).apply { textSize = 14f; setTextColor(0xFFFFFFFF.toInt()); maxLines = 1 }
         miniArtist = TextView(this).apply { textSize = 12f; setTextColor(0xFFCEB9DF.toInt()); maxLines = 1 }
         miniText.addView(miniTitle)
         miniText.addView(miniArtist)
         miniText.setOnClickListener { showFullScreenPlayer() }
-        miniPanel.addView(miniText, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        miniPanel.addView(makeControl("⏮") { playRelative(-1) })
-        miniPanel.addView(makeControl("⏸") { togglePlayback(); miniArtist.text = "Reprodução pausada" })
-        miniPanel.addView(makeControl("⏭") { playRelative(1) })
+        miniPlayerRow.addView(miniText, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        miniPlayerRow.addView(makeControl("⏮") { playRelative(-1) })
+        miniPlayerRow.addView(makeControl("⏸") { togglePlayback(); miniArtist.text = "Reprodução pausada" })
+        miniPlayerRow.addView(makeControl("⏭") { playRelative(1) })
+        miniPanel.addView(miniPlayerRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         root.addView(miniPanel, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(41) })
         setContentView(root)
     }
@@ -299,13 +311,13 @@ class MainActivity : Activity() {
     private fun refreshPlaybackModeButtons() {
         if (!::playbackModeBar.isInitialized) return
         for (i in 0 until playbackModeBar.childCount) {
-            val button = playbackModeBar.getChildAt(i) as? Button ?: continue
-            val selected = button.text.toString() == playbackMode
-            button.setTextColor(if (selected) 0xFFFFFFFF.toInt() else 0xFFD8C8E8.toInt())
+            val button = playbackModeBar.getChildAt(i) as? TextView ?: continue
+            val selected = button.tag?.toString() == playbackMode
+            button.setTextColor(if (selected) 0xFFFFFFFF.toInt() else 0xFFB99ACF.toInt())
             button.background = android.graphics.drawable.GradientDrawable().apply {
-                setColor(if (selected) 0xFF7040A0.toInt() else 0xFF191321.toInt())
+                setColor(if (selected) 0xFF7040A0.toInt() else 0x00191321)
                 cornerRadius = dp(9).toFloat()
-                setStroke(dp(if (selected) 2 else 1), 0xFFB64DFF.toInt())
+                setStroke(dp(if (selected) 2 else 0), 0xFFB64DFF.toInt())
             }
         }
     }
@@ -827,8 +839,15 @@ class MainActivity : Activity() {
             Toast.makeText(this, "Digite o nome da música ou artista.", Toast.LENGTH_SHORT).show()
             return
         }
-        val query = if (site == "junior do cavaco") "Junior do Cavaco $term" else "site:$site $term"
-        val target = "https://www.google.com/search?q=" + URLEncoder.encode(query, "UTF-8")
+        val encoded = URLEncoder.encode(term, "UTF-8")
+        val target = when (site.lowercase()) {
+            "4shared.com" -> "https://www.4s.io/web/q?category=1&q=$encoded"
+            "palcomp3.com" -> "https://www.palcomp3.com.br/busca.php?tipo=2&q=$encoded"
+            else -> {
+                val query = if (site == "junior do cavaco") "Junior do Cavaco $term" else "site:$site $term"
+                "https://www.google.com/search?q=" + URLEncoder.encode(query, "UTF-8")
+            }
+        }
         startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(target)))
     }
 
