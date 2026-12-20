@@ -1545,7 +1545,7 @@ class MainActivity : Activity() {
     private fun renderLibraryFilters() {
         if (!::libraryBar.isInitialized) return
         libraryBar.removeAllViews()
-        val modes = listOf("Minhas músicas", "Áudios do WhatsApp", "Outros áudios", "Faixas")
+        val modes = listOf("Minhas músicas", "Áudios do WhatsApp", "Playlists", "Faixas")
         if (::listHeading.isInitialized) listHeading.text = libraryMode.uppercase()
         modes.forEach { mode ->
             libraryBar.addView(makeFilterChip(mode, libraryMode == mode) {
@@ -1556,7 +1556,7 @@ class MainActivity : Activity() {
                 selectedAlbum = "Todos"
                 selectedPlaylist = ""
                 renderLibraryFilters()
-                renderTracks()
+                if (mode == "Playlists") showPlaylistPicker() else renderTracks()
 
             }, filterParams())
         }
@@ -1926,10 +1926,8 @@ class MainActivity : Activity() {
             val inLibraryMode = when (libraryMode) {
                 "Minhas músicas", "Faixas", "Artistas", "Álbuns" -> isRegularMusic
                 "Áudios do WhatsApp" -> track.folder == "Áudios do WhatsApp"
-                "Outros áudios" -> !track.isMusic && track.folder != "Áudios do WhatsApp" &&
-                    track.folder != "Músicas editadas" &&
-                    !track.folder.contains("editad", ignoreCase = true) &&
-                    !track.folder.contains("edited", ignoreCase = true)
+                "Playlists" -> selectedPlaylist.isNotBlank() &&
+                    track.uri.toString() in (playlists[selectedPlaylist] ?: emptyList())
                 "Favoritos" -> track.uri.toString() in favorites
                 "Mais tocadas" -> track.uri.toString() in historyUris
                 else -> false
