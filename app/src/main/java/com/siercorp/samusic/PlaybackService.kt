@@ -29,6 +29,7 @@ class PlaybackService : Service() {
         const val EXTRA_INDEX = "queue_index"
         const val EXTRA_MODE = "playback_mode"
         const val ACTION_SET_MODE = "com.siercorp.samusic.SET_MODE"
+        const val ACTION_RANDOM = "com.siercorp.samusic.RANDOM"
         private const val CHANNEL_ID = "samusic_playback"
         private const val NOTIFICATION_ID = 3107
     }
@@ -79,6 +80,23 @@ class PlaybackService : Service() {
                 repeatOneCount = 0
                 rebuildOrder()
                 updateNotification()
+            }
+            ACTION_RANDOM -> {
+                if (uris.isNotEmpty()) {
+                    mode = "ALEATÓRIO"
+                    repeatOneCount = 0
+                    val previousIndex = index
+                    rebuildOrder()
+                    if (order.size > 1 && order.first() == previousIndex) {
+                        val swapAt = (1 until order.size).random()
+                        val first = order[0]
+                        order[0] = order[swapAt]
+                        order[swapAt] = first
+                    }
+                    orderPosition = 0
+                    index = order[0]
+                    playCurrent()
+                }
             }
             ACTION_NEXT -> skip(1)
             ACTION_PREVIOUS -> skip(-1)
@@ -162,8 +180,28 @@ class PlaybackService : Service() {
         val nextPosition = orderPosition + delta
         if (nextPosition !in order.indices) {
             if (mode == "ALL" || mode == "ALEATÓRIO") {
-                if (mode == "ALEATÓRIO") rebuildOrder() else orderPosition = if (delta > 0) -1 else order.size
-                orderPosition = (orderPosition + delta + order.size) % order.size
+                if (mode == "ALEATÓRIO" && delta > 0) {
+                    val previousIndex = index
+                    rebuildOrder()
+                    if (order.size > 1 && order.first() == previousIndex) {
+                        val swapAt = (1 until order.size).random()
+                        val first = order[0]
+                        order[0] = order[swapAt]
+                        order[swapAt] = first
+                    }
+                    orderPosition = 0
+                    index = order[0]
+                    repeatOneCount = 0
+                    playCurrent()
+                    return
+                } else if (mode == "ALEATÓRIO") {
+                    rebuildOrder()
+                    orderPosition = order.indexOf(index).coerceAtLeast(0)
+                    orderPosition = (orderPosition - 1 + order.size) % order.size
+                } else {
+                    orderPosition = if (delta > 0) -1 else order.size
+                    orderPosition = (orderPosition + delta + order.size) % order.size
+                }
             } else {
                 if (nextPosition >= order.size) { stopPlayback(); return }
                 orderPosition = 0
