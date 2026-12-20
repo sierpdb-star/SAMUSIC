@@ -23,6 +23,7 @@ import android.graphics.BitmapFactory
 import android.widget.ScrollView
 import android.widget.TextView
 import java.io.File
+import java.util.concurrent.Executors
 
 data class Track(
     val id: Long,
@@ -46,6 +47,8 @@ class MainActivity : Activity() {
     private lateinit var miniArt: ImageView
     private lateinit var miniPanel: LinearLayout
     private lateinit var searchInput: EditText
+    private lateinit var greeting: TextView
+    private val artworkExecutor = Executors.newSingleThreadExecutor()
     private val tracks = mutableListOf<Track>()
     private var selectedGenre = "Todos"
     private var selectedFolder = "Todas"
@@ -101,9 +104,9 @@ class MainActivity : Activity() {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
-        val greeting = TextView(this).apply {
-            val profileName = prefs.getString("profile_name", "Fulano") ?: "Fulano"
-            text = "Olá, $profileName"
+        greeting = TextView(this).apply {
+            val profileName = prefs.getString("profile_name", "Perfil") ?: "Perfil"
+            text = profileName
             textSize = 16f
             setTextColor(0xFFF4E9FF.toInt())
             maxLines = 1
@@ -333,7 +336,7 @@ class MainActivity : Activity() {
         val name = EditText(this).apply {
             hint = "Como devemos chamar você?"
             setSingleLine(true)
-            setText(prefs.getString("profile_name", "Fulano"))
+            setText(prefs.getString("profile_name", "Perfil"))
         }
         val content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -346,7 +349,9 @@ class MainActivity : Activity() {
             .setNeutralButton("Abrir SAMUSIC ID") { _, _ -> runSamusicId() }
             .setNegativeButton("Cancelar", null)
             .setPositiveButton("Salvar") { _, _ ->
-                prefs.edit().putString("profile_name", name.text.toString().trim().ifBlank { "Fulano" }).apply()
+                val profileName = name.text.toString().trim().ifBlank { "Perfil" }
+                prefs.edit().putString("profile_name", profileName).apply()
+                greeting.text = profileName
                 Toast.makeText(this, "Perfil atualizado.", Toast.LENGTH_SHORT).show()
             }.show()
     }
@@ -989,14 +994,20 @@ class MainActivity : Activity() {
             }
             val cover = ImageView(this).apply {
                 scaleType = ImageView.ScaleType.CENTER_CROP
-                try {
-                    val mr = MediaMetadataRetriever()
-                    mr.setDataSource(this@MainActivity, track.uri)
-                    val bytes = mr.embeddedPicture
-                    if (bytes != null) setImageBitmap(BitmapFactory.decodeByteArray(bytes, 0, bytes.size))
-                    else setImageResource(android.R.drawable.ic_media_play)
-                    mr.release()
-                } catch (_: Exception) { setImageResource(android.R.drawable.ic_media_play) }
+                setImageResource(android.R.drawable.ic_media_play)
+                tag = track.uri.toString()
+                artworkExecutor.execute {
+                    val bitmap = try {
+                        val mr = MediaMetadataRetriever()
+                        mr.setDataSource(this@MainActivity, track.uri)
+                        val bytes = mr.embeddedPicture
+                        mr.release()
+                        if (bytes != null) BitmapFactory.decodeByteArray(bytes, 0, bytes.size) else null
+                    } catch (_: Exception) { null }
+                    if (bitmap != null) runOnUiThread {
+                        if (tag == track.uri.toString()) setImageBitmap(bitmap)
+                    }
+                }
                 setOnClickListener { play(track) }
             }
             row.addView(cover, LinearLayout.LayoutParams(dp(56), dp(56)))
