@@ -1341,7 +1341,7 @@ class MainActivity : Activity() {
 
         val availableGenres = tracks.flatMap { it.genres }.distinct()
         if (selectedGenre != "Todos" && selectedGenre !in availableGenres && selectedGenre != "Sem gênero") selectedGenre = "Todos"
-        if (libraryMode !in listOf("Minhas músicas", "Áudios do WhatsApp", "Outros áudios")) libraryMode = "Minhas músicas"
+        if (libraryMode !in listOf("Minhas músicas", "Áudios do WhatsApp", "Playlists", "Faixas", "Favoritos", "Artistas", "Álbuns", "Mais tocadas")) libraryMode = "Minhas músicas"
         renderLibraryFilters()
         renderGenreFilters()
         renderTracks()
@@ -1551,7 +1551,7 @@ class MainActivity : Activity() {
         val modes = listOf("Minhas músicas", "Áudios do WhatsApp", "Playlists", "Faixas")
         if (::listHeading.isInitialized) listHeading.text = libraryMode.uppercase()
         modes.forEach { mode ->
-            libraryBar.addView(makeFilterChip(mode, libraryMode == mode) {
+            libraryBar.addView(makeFilterChip(if (mode == "Áudios do WhatsApp") "Áudios do\\nWhatsApp" else mode, libraryMode == mode) {
                 libraryMode = mode
                 selectedGenre = "Todos"
                 listHeading.text = mode.uppercase()
@@ -1561,7 +1561,7 @@ class MainActivity : Activity() {
                 renderLibraryFilters()
                 if (mode == "Playlists") showPlaylistPicker() else renderTracks()
 
-            }, filterParams())
+            }, libraryButtonParams())
         }
         librarySubBar.removeAllViews()
         listOf("Favoritos", "Artistas", "Álbuns", "Mais tocadas").forEach { label ->
@@ -1582,6 +1582,8 @@ class MainActivity : Activity() {
             }, filterParams())
         }
     }
+
+    private fun libraryButtonParams() = LinearLayout.LayoutParams(0, dp(48), 1f).apply { marginStart = dp(3); marginEnd = dp(3) }
 
     private fun createPlaylist() {
         val nameInput = EditText(this).apply {
@@ -1902,7 +1904,12 @@ class MainActivity : Activity() {
         Button(this).apply {
             text = label
             isAllCaps = false
-            textSize = 12f
+            maxLines = 2
+            minLines = 1
+            gravity = Gravity.CENTER
+            includeFontPadding = false
+            textSize = 11f
+            setPadding(dp(3), dp(4), dp(3), dp(4))
             setTextColor(if (selected) 0xFFFFFFFF.toInt() else 0xFFD8C8E8.toInt())
             background = android.graphics.drawable.GradientDrawable().apply {
                 setColor(if (selected) 0xFF7040A0.toInt() else 0xFF292434.toInt())
