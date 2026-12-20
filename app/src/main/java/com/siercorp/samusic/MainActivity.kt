@@ -683,21 +683,41 @@ class MainActivity : Activity() {
         val content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(16), dp(8), dp(16), dp(8))
-            setBackgroundColor(0xFF000000.toInt())
+            setBackgroundColor(0xFF101018.toInt())
         }
-        content.addView(TextView(this).apply {
-            text = "Escolha de onde trazer suas músicas"
-            textSize = 15f
-            gravity = Gravity.CENTER
-            setTextColor(0xFFFFFFFF.toInt())
-            setPadding(0, dp(4), 0, dp(14))
-        })
-        content.addView(neonAction("Importar de arquivos") { chooseAudioFiles() }, providerButtonParams())
-        content.addView(neonAction("Pesquisar músicas") { showMusicProvidersSearch() }, providerButtonParams())
+        fun section(title: String, subtitle: String) {
+            content.addView(TextView(this).apply {
+                text = title
+                textSize = 12f
+                typeface = android.graphics.Typeface.DEFAULT_BOLD
+                letterSpacing = 0.08f
+                setTextColor(0xFFCE8BFF.toInt())
+                setPadding(dp(2), dp(12), dp(2), dp(2))
+            })
+            content.addView(TextView(this).apply {
+                text = subtitle
+                textSize = 11f
+                setTextColor(0xFFBFA8CC.toInt())
+                setPadding(dp(2), 0, dp(2), dp(8))
+            })
+        }
+        section("📱  DO SEU CELULAR", "Escolha arquivos de áudio salvos no aparelho.")
+        content.addView(neonAction("＋  Selecionar arquivos de música") { chooseAudioFiles() }, providerButtonParams())
+        section("🌐  PESQUISAR NA INTERNET", "Encontre a música; o download depende da autorização oferecida pela fonte.")
+        content.addView(neonAction("⌕  Pesquisar músicas e artistas") { showMusicProvidersSearch() }, providerButtonParams())
+        section("☁  SUA NUVEM", "Acesse sua biblioteca pessoal do SAMUSIC.")
+        content.addView(neonAction("↓  Baixar músicas da nuvem") { startActivity(Intent(this, CloudActivity::class.java)) }, providerButtonParams())
+        content.addView(neonAction("↑  Enviar músicas para a nuvem") {
+            AlertDialog.Builder(this).setTitle("Enviar para a nuvem")
+                .setMessage("O envio será liberado quando a área de nuvem e as permissões de armazenamento/compartilhamento estiverem conectadas.")
+                .setPositiveButton("Entendi", null).show().apply { window?.setBackgroundDrawable(neonCard()) }
+        }, providerButtonParams())
+        section("🕘  ATIVIDADE", "Consulte arquivos que você já tentou baixar.")
         content.addView(neonAction("Histórico de downloads") { showDownloadHistory() }, providerButtonParams())
-        AlertDialog.Builder(this).setTitle("Importar áudio").setView(content)
+        val scroll = ScrollView(this).apply { isFillViewport = true; addView(content) }
+        AlertDialog.Builder(this).setTitle("IMPORTAR MÚSICA").setView(scroll)
             .setNegativeButton("Fechar", null).show().apply {
-                window?.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(0xFF000000.toInt()))
+                window?.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(0xFF101018.toInt()))
                 getButton(AlertDialog.BUTTON_NEGATIVE)?.setTextColor(0xFFCE55FF.toInt())
             }
     }
@@ -710,16 +730,31 @@ class MainActivity : Activity() {
         }
         val query = neonInput("Nome da música, artista ou álbum")
         content.addView(query, providerButtonParams())
-        content.addView(neonAction("Audius • pesquisar e baixar faixas liberadas") {
+        content.addView(neonAction("Audius • faixas com download habilitado") {
             val term = query.text.toString().trim()
             if (term.isBlank()) query.error = "Digite uma música ou artista" else searchAudius(term)
         }, providerButtonParams())
-        content.addView(neonAction("Jamendo • pesquisar e baixar faixas liberadas") {
+        content.addView(neonAction("Jamendo • catálogo licenciado") {
             val term = query.text.toString().trim()
             if (term.isBlank()) query.error = "Digite uma música ou artista" else askJamendoClientId(term)
         }, providerButtonParams())
-        content.addView(neonAction("SoundCloud • abrir pesquisa") {
+        content.addView(neonAction("SoundCloud • pesquisar") {
             openMusicProviderSearch("https://soundcloud.com/search/sounds?q=", query.text.toString())
+        }, providerButtonParams())
+        content.addView(neonAction("4shared • pesquisar") {
+            openSiteSearch("4shared.com", query.text.toString())
+        }, providerButtonParams())
+        content.addView(neonAction("Palco MP3 • pesquisar") {
+            openSiteSearch("palcomp3.com", query.text.toString())
+        }, providerButtonParams())
+        content.addView(neonAction("Sua Música • pesquisar") {
+            openSiteSearch("suamusica.com.br", query.text.toString())
+        }, providerButtonParams())
+        content.addView(neonAction("Botapagodao.net • pesquisar") {
+            openSiteSearch("botapagodao.net", query.text.toString())
+        }, providerButtonParams())
+        content.addView(neonAction("Junior do Cavaco • pesquisar") {
+            openSiteSearch("junior do cavaco", query.text.toString())
         }, providerButtonParams())
         content.addView(neonAction("Catálogo de músicas licenciadas") {
             val term = query.text.toString().trim()
@@ -742,6 +777,17 @@ class MainActivity : Activity() {
     private fun providerButtonParams() = LinearLayout.LayoutParams(
         ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
     ).apply { bottomMargin = dp(9) }
+
+    private fun openSiteSearch(site: String, rawTerm: String) {
+        val term = rawTerm.trim()
+        if (term.isBlank()) {
+            Toast.makeText(this, "Digite o nome da música ou artista.", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val query = if (site == "junior do cavaco") "Junior do Cavaco $term" else "site:$site $term"
+        val target = "https://www.google.com/search?q=" + URLEncoder.encode(query, "UTF-8")
+        startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(target)))
+    }
 
     private fun openMusicProviderSearch(baseUrl: String, rawTerm: String) {
         val term = rawTerm.trim()
