@@ -708,13 +708,15 @@ class MainActivity : Activity() {
         }
         val query = neonInput("Nome da música, artista ou álbum")
         content.addView(query, providerButtonParams())
-        content.addView(neonAction("Audius") {
-            openMusicProviderSearch("https://audius.co/search/tracks?query=", query.text.toString())
+        content.addView(neonAction("Audius • pesquisar e baixar faixas liberadas") {
+            val term = query.text.toString().trim()
+            if (term.isBlank()) query.error = "Digite uma música ou artista" else searchAudius(term)
         }, providerButtonParams())
-        content.addView(neonAction("Jamendo") {
-            openMusicProviderSearch("https://www.jamendo.com/search?q=", query.text.toString())
+        content.addView(neonAction("Jamendo • pesquisar e baixar faixas liberadas") {
+            val term = query.text.toString().trim()
+            if (term.isBlank()) query.error = "Digite uma música ou artista" else askJamendoClientId(term)
         }, providerButtonParams())
-        content.addView(neonAction("SoundCloud") {
+        content.addView(neonAction("SoundCloud • abrir pesquisa") {
             openMusicProviderSearch("https://soundcloud.com/search/sounds?q=", query.text.toString())
         }, providerButtonParams())
         content.addView(neonAction("Catálogo de músicas licenciadas") {
@@ -749,13 +751,136 @@ class MainActivity : Activity() {
         startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(target)))
     }
 
-    private data class LicensedAudio    private data class LicensedAudio(
+    private data class LicensedAudio(
         val title: String, val creator: String, val license: String,
         val licenseUrl: String, val audioUrl: String, val landingUrl: String,
-        val fileType: String
+        val fileType: String, val provider: String = "Catálogo licenciado"
     )
 
     private fun showLicensedMusicSearch() = showMusicProvidersSearch()
+
+    private fun searchAudius(term: String) {
+        Toast.makeText(this, "Buscando faixas no Audius...", Toast.LENGTH_SHORT).show()
+        Thread {
+            var failure: String? = null
+            val results = mutableListOf<LicensedAudio>()
+            try {
+                val endpoint = URL("https://api.audius.co/v1/tracks/search?query=" +
+                    URLEncoder.encode(term, "UTF-8") + "&limit=25&only_downloadable=true")
+                val connection = endpoint.openConnection() as HttpURLConnection
+                connection.connectTimeout = 15000
+                connection.readTimeout = 25000
+                connection.setRequestProperty("Accept", "application/json")
+                try {
+                    if (connection.responseCode !in 200..299) throw Exception("Audius respondeu HTTP ${connection.responseCode}")
+                    val payload = JSONObject(connection.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() })
+                    val array = payload.optJSONArray("data")
+                    if (array != null) for (i in 0 until array.length()) {
+                        val item = array.optJSONObject(i) ?: continue
+                        val id = item.optString("id")
+                        val downloadable = item.optBoolean("is_downloadable", false)
+                        if (id.isBlank() || !downloadable) continue
+                        val user = item.optJSONObject("user")
+                        val page = item.optString("permalink").ifBlank { "https://audius.co" }
+                        results.add(LicensedAudio(
+                            item.optString("title").ifBlank { "Faixa sem título" },
+                            user?.optString("name").orEmpty().ifBlank { "Artista Audius" },
+                            item.optString("license").ifBlank { "Download liberado pelo Audius" },
+                            item.optString("license_url"),
+                            "https://api.audius.co/v1/tracks/$id/download",
+                            page,
+                            "mp3",
+                            "Audius"
+                        ))
+                    }
+                } finally { connection.disconnect() }
+            } catch (e: Exception) { failure = e.message ?: "Falha ao consultar Audius." }
+            runOnUiThread {
+                when {
+                    failure != null -> Toast.makeText(this, "Audius: $failure", Toast.LENGTH_LONG).show()
+                    results.isEmpty() -> Toast.makeText(this, "Nenhuma faixa com download liberado foi encontrada no Audius.", Toast.LENGTH_LONG).show()
+                    else -> showLicensedAudioResults(results)
+                }
+            }
+        }.start()
+    }
+
+    private fun askJamendoClientId(term: String) {
+        val saved = prefs.getString("jamendo_client_id", "").orEmpty()
+        val field = neonInput("Client ID do aplicativo Jamendo")
+        field.setText(saved)
+        val content = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16), dp(8), dp(16), dp(8))
+            setBackgroundColor(0xFF000000.toInt())
+            addView(TextView(this@MainActivity).apply {
+                text = "O Jamendo exige um Client ID gratuito de desenvolvedor. Cadastre o aplicativo em developer.jamendo.com e cole o código aqui. Ele ficará salvo neste aparelho."
+                textSize = 12f
+                setTextColor(0xFFD8C5E8.toInt())
+            })
+            addView(field, providerButtonParams())
+        }
+        AlertDialog.Builder(this).setTitle("Conectar ao Jamendo")
+            .setView(content)
+            .setNegativeButton("Cancelar", null)
+            .setPositiveButton("Pesquisar") { _, _ ->
+                val clientId = field.text.toString().trim()
+                if (clientId.isBlank()) Toast.makeText(this, "Informe o Client ID do Jamendo.", Toast.LENGTH_LONG).show()
+                else {
+                    prefs.edit().putString("jamendo_client_id", clientId).apply()
+                    searchJamendo(term, clientId)
+                }
+            }.show().apply {
+                window?.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(0xFF000000.toInt()))
+                getButton(AlertDialog.BUTTON_POSITIVE)?.setTextColor(0xFFCE55FF.toInt())
+                getButton(AlertDialog.BUTTON_NEGATIVE)?.setTextColor(0xFFCE55FF.toInt())
+            }
+    }
+
+    private fun searchJamendo(term: String, clientId: String) {
+        Toast.makeText(this, "Buscando faixas no Jamendo...", Toast.LENGTH_SHORT).show()
+        Thread {
+            var failure: String? = null
+            val results = mutableListOf<LicensedAudio>()
+            try {
+                val endpoint = URL("https://api.jamendo.com/v3.0/tracks/?client_id=" +
+                    URLEncoder.encode(clientId, "UTF-8") + "&format=json&limit=25&search=" +
+                    URLEncoder.encode(term, "UTF-8") + "&audioformat=mp32&audiodlformat=mp32")
+                val connection = endpoint.openConnection() as HttpURLConnection
+                connection.connectTimeout = 15000
+                connection.readTimeout = 25000
+                connection.setRequestProperty("Accept", "application/json")
+                try {
+                    if (connection.responseCode !in 200..299) throw Exception("Jamendo respondeu HTTP ${connection.responseCode}")
+                    val payload = JSONObject(connection.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() })
+                    val array = payload.optJSONArray("results")
+                    if (array != null) for (i in 0 until array.length()) {
+                        val item = array.optJSONObject(i) ?: continue
+                        if (!item.optBoolean("audiodownload_allowed", false)) continue
+                        val audioUrl = item.optString("audiodownload")
+                        if (!audioUrl.startsWith("https://")) continue
+                        results.add(LicensedAudio(
+                            item.optString("name").ifBlank { "Faixa sem título" },
+                            item.optString("artist_name").ifBlank { "Artista Jamendo" },
+                            item.optString("license_ccurl").ifBlank { "Licença Jamendo" },
+                            item.optString("license_ccurl"),
+                            audioUrl,
+                            item.optString("shareurl"),
+                            "mp3",
+                            "Jamendo"
+                        ))
+                    }
+                } finally { connection.disconnect() }
+            } catch (e: Exception) { failure = e.message ?: "Falha ao consultar Jamendo." }
+            runOnUiThread {
+                when {
+                    failure != null -> Toast.makeText(this, "Jamendo: $failure", Toast.LENGTH_LONG).show()
+                    results.isEmpty() -> Toast.makeText(this, "Nenhuma faixa com download permitido pelo artista foi encontrada no Jamendo.", Toast.LENGTH_LONG).show()
+                    else -> showLicensedAudioResults(results)
+                }
+            }
+        }.start()
+    }
 
     private fun searchLicensedAudio(term: String) {
         Toast.makeText(this, "Pesquisando no serviço SAMUSIC...", Toast.LENGTH_SHORT).show()
@@ -828,7 +953,7 @@ class MainActivity : Activity() {
                 setTextColor(0xFFFFFFFF.toInt())
             })
             card.addView(TextView(this).apply {
-                text = "Artista: ${track.creator}\nLicença: ${track.license}"
+                text = "Fonte: ${track.provider}\nArtista: ${track.creator}\nLicença: ${track.license}"
                 textSize = 12f
                 setTextColor(0xFFD8C5E8.toInt())
                 setPadding(0, dp(4), 0, dp(8))
@@ -855,7 +980,7 @@ class MainActivity : Activity() {
             val extension = if (track.fileType == "mpeg") "mp3" else track.fileType
             val request = DownloadManager.Request(Uri.parse(track.audioUrl)).apply {
                 setTitle(track.title)
-                setDescription("Download autorizado • ${track.license}")
+                setDescription("Download autorizado • ${track.provider} • ${track.license}")
                 setMimeType("audio/$extension")
                 setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
                 setDestinationInExternalPublicDir(Environment.DIRECTORY_MUSIC, "SAMUSIC/$safeTitle.$extension")
