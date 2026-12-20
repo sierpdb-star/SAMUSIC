@@ -65,6 +65,7 @@ class MainActivity : Activity() {
     private val importQueue = ArrayDeque<Triple<Uri, String, String>>()
     private var pendingTransfer: Triple<Uri, String, String>? = null
     private val requestCodeSaveAudio = 512
+    private val requestCodeTrash = 513
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -264,6 +265,72 @@ class MainActivity : Activity() {
         setColor(0xFF191321.toInt())
         cornerRadius = dp(12).toFloat()
         setStroke(dp(1), 0xFFB64DFF.toInt())
+    }
+
+    private fun trashAction(description: String, action: () -> Unit) =
+        TextView(this).apply {
+            contentDescription = description
+            text = "🗑"
+            textSize = 19f
+            gravity = Gravity.CENTER
+            setTextColor(0xFFCE55FF.toInt())
+            setOnClickListener { action() }
+        }
+
+    private fun confirmTrashTracks(itemName: String, uris: List<Uri>) {
+        if (uris.isEmpty()) return
+        val card = TextView(this).apply {
+            text = itemName
+            textSize = 15f
+            gravity = Gravity.CENTER
+            setTextColor(0xFFF4E9FF.toInt())
+            setPadding(dp(14), dp(13), dp(14), dp(13))
+            background = neonCard()
+        }
+        val content = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(18), dp(8), dp(18), dp(8))
+            setBackgroundColor(0xFF000000.toInt())
+            addView(card, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+            addView(TextView(this@MainActivity).apply {
+                text = "Tem certeza que deseja excluir $itemName?"
+                textSize = 15f
+                gravity = Gravity.CENTER
+                setTextColor(0xFFFFFFFF.toInt())
+                setPadding(0, dp(16), 0, dp(8))
+            })
+            addView(TextView(this@MainActivity).apply {
+                text = "O item ficará na lixeira por 30 dias. A cópia da nuvem não será apagada."
+                textSize = 12f
+                gravity = Gravity.CENTER
+                setTextColor(0xFFBFA9D2.toInt())
+            })
+        }
+        val dialog = AlertDialog.Builder(this)
+            .setTitle("Lixeira")
+            .setView(content)
+            .setPositiveButton("Confirmar", null)
+            .setNegativeButton("Cancelar", null)
+            .create()
+        dialog.setOnShowListener {
+            dialog.window?.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(0xFF000000.toInt()))
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE)?.setTextColor(0xFFCE55FF.toInt())
+            dialog.getButton(AlertDialog.BUTTON_NEGATIVE)?.setTextColor(0xFFCE55FF.toInt())
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE)?.setOnClickListener {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                    try {
+                        val request = MediaStore.createTrashRequest(contentResolver, uris.distinct(), true)
+                        startIntentSenderForResult(request.intentSender, requestCodeTrash, null, 0, 0, 0)
+                        dialog.dismiss()
+                    } catch (error: Exception) {
+                        Toast.makeText(this, "Não foi possível enviar para a lixeira: ${error.message}", Toast.LENGTH_LONG).show()
+                    }
+                } else {
+                    Toast.makeText(this, "A lixeira com prazo de 30 dias exige Android 11 ou superior.", Toast.LENGTH_LONG).show()
+                }
+            }
+        }
+        dialog.show()
     }
 
     private fun showTrackInfo(track: Track) {
@@ -597,6 +664,10 @@ class MainActivity : Activity() {
     @Deprecated("Use Activity Result APIs in a future update")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == requestCodeTrash) {
+            if (resultCode == RESULT_OK) loadTracks()
+            return
+        }
         if (resultCode != RESULT_OK || data == null) return
         if (requestCode == requestCodeProfilePhoto) {
             val photoUri = data.data ?: return
@@ -1086,11 +1157,22 @@ class MainActivity : Activity() {
         val options = listOf("Todas") + names
         options.forEach { name ->
             val count = if (name == "Todas") tracks.size else tracks.count { it.folder == name }
-            folderBar.addView(makeFilterChip("$name ($count)", selectedFolder == name) {
+            val folderRow = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+            }
+            folderRow.addView(makeFilterChip("$name ($count)", selectedFolder == name) {
                 selectedFolder = name
                 renderFolderFilters()
                 renderTracks()
-            }, filterParams())
+            }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+            if (name != "Todas") {
+                folderRow.addView(trashAction("Excluir pasta") {
+                    val folderTracks = tracks.filter { it.folder == name }
+                    confirmTrashTracks("a pasta $name", folderTracks.map { it.uri })
+                }, LinearLayout.LayoutParams(dp(34), dp(38)).apply { marginStart = dp(3) })
+            }
+            folderBar.addView(folderRow, filterParams())
         }
     }
 
@@ -1224,6 +1306,9 @@ class MainActivity : Activity() {
                 setTextColor(0xFFCE55FF.toInt())
                 setOnClickListener { showTrackInfo(track) }
             }, LinearLayout.LayoutParams(dp(30), dp(56)))
+            row.addView(trashAction("Excluir ${track.title}") {
+                confirmTrashTracks(track.title, listOf(track.uri))
+            }, LinearLayout.LayoutParams(dp(38), dp(56)))
             list.addView(row, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(8) })
         }
     }
