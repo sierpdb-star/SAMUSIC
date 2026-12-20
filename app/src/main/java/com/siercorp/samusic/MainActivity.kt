@@ -48,6 +48,8 @@ class MainActivity : Activity() {
     private lateinit var miniPanel: LinearLayout
     private lateinit var searchInput: EditText
     private lateinit var greeting: TextView
+    private lateinit var profileAvatar: ImageView
+    private val requestCodeProfilePhoto = 413
     private val artworkExecutor = Executors.newSingleThreadExecutor()
     private val tracks = mutableListOf<Track>()
     private var selectedGenre = "Todos"
@@ -114,9 +116,22 @@ class MainActivity : Activity() {
             setTextColor(0xFFF4E9FF.toInt())
             maxLines = 1
         }
-        header.addView(topIcon(android.R.drawable.ic_menu_myplaces, "Perfil") { showProfileSettings() })
+        profileAvatar = ImageView(this).apply {
+            layoutParams = LinearLayout.LayoutParams(dp(44), dp(44))
+            scaleType = ImageView.ScaleType.CENTER_CROP
+            background = android.graphics.drawable.GradientDrawable().apply {
+                shape = android.graphics.drawable.GradientDrawable.OVAL
+                setColor(0xFF21132F.toInt())
+                setStroke(dp(2), 0xFFB34DFF.toInt())
+            }
+            clipToOutline = true
+            setPadding(dp(2), dp(2), dp(2), dp(2))
+            setOnClickListener { showProfileSettings() }
+        }
+        header.addView(profileAvatar)
+        loadProfilePhoto()
         header.addView(greeting, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
-            marginStart = dp(6)
+            marginStart = dp(10)
         })
         val actions = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -335,19 +350,48 @@ class MainActivity : Activity() {
             .setPositiveButton("Entendi", null).show()
     }
 
+    private fun loadProfilePhoto() {
+        if (!::profileAvatar.isInitialized) return
+        val savedPhoto = prefs.getString("profile_photo", null)
+        if (savedPhoto.isNullOrBlank()) {
+            profileAvatar.setImageResource(android.R.drawable.ic_menu_myplaces)
+            return
+        }
+        try {
+            profileAvatar.setImageURI(Uri.parse(savedPhoto))
+            if (profileAvatar.drawable == null) {
+                profileAvatar.setImageResource(android.R.drawable.ic_menu_myplaces)
+            }
+        } catch (_: Exception) {
+            profileAvatar.setImageResource(android.R.drawable.ic_menu_myplaces)
+        }
+    }
+
     private fun showProfileSettings() {
         val name = EditText(this).apply {
             hint = "Como devemos chamar você?"
             setSingleLine(true)
             setText(prefs.getString("profile_name", "Perfil"))
         }
+        val photoButton = Button(this).apply {
+            text = if (prefs.getString("profile_photo", null).isNullOrBlank()) "Adicionar foto do perfil" else "Trocar foto do perfil"
+            setOnClickListener {
+                val picker = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                    addCategory(Intent.CATEGORY_OPENABLE)
+                    type = "image/*"
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
+                }
+                startActivityForResult(picker, requestCodeProfilePhoto)
+            }
+        }
         val content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(28, 8, 28, 0)
+            addView(photoButton)
             addView(name)
         }
         AlertDialog.Builder(this).setTitle("Perfil")
-            .setMessage("Personalize sua identificação no SAMUSIC.")
+            .setMessage("Escolha uma foto da galeria e personalize sua identificação.")
             .setView(content)
             .setNeutralButton("Abrir SAMUSIC ID") { _, _ -> runSamusicId() }
             .setNegativeButton("Cancelar", null)
@@ -521,7 +565,15 @@ class MainActivity : Activity() {
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
         if (resultCode != RESULT_OK || data == null) return
-        if (requestCode == requestCodeWhatsApp) {
+        if (requestCode == requestCodeProfilePhoto) {
+            val photoUri = data.data ?: return
+            try {
+                contentResolver.takePersistableUriPermission(photoUri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            } catch (_: Exception) { }
+            prefs.edit().putString("profile_photo", photoUri.toString()).apply()
+            loadProfilePhoto()
+            Toast.makeText(this, "Foto do perfil atualizada.", Toast.LENGTH_SHORT).show()
+        } else if (requestCode == requestCodeWhatsApp) {
             val selected = mutableListOf<Uri>()
             data.clipData?.let { clip ->
                 for (i in 0 until clip.itemCount) selected.add(clip.getItemAt(i).uri)
