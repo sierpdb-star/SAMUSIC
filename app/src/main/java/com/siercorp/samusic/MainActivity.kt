@@ -1415,8 +1415,8 @@ class MainActivity : Activity() {
             "mpb" to "MPB", "brasileira" to "MPB", "alceu valenca" to "MPB", "almir sater" to "MPB",
             "alternativo" to "Arrocha", "nstanzinho" to "Arrocha",
             "artist" to "Pagode", "sound track" to "Pagode", "soundtrack" to "Pagode",
-            "blues" to "Blues", "ac e music" to "Acé music", "ace music" to "Acé music", "axe music" to "Acé music",
-            "carnaval" to "Acé music", "brazil" to "Acé music", "e o tchan" to "Acé music",
+            "blues" to "Blues", "ac e music" to "Axé music", "ace music" to "Axé music", "axe music" to "Axé music",
+            "carnaval" to "Axé music", "brazil" to "Axé music", "e o tchan" to "Axé music",
             "classical" to "Classical", "classical music" to "Classical", "volun" to "Classical",
             "country" to "Sertanejo", "cowtry" to "Sertanejo", "sertanejo" to "Sertanejo",
             "crist" to "Gospel", "gospel" to "Gospel", "gospel romantico" to "Gospel",
@@ -1428,7 +1428,7 @@ class MainActivity : Activity() {
             "bar ao vermelho" to "Rock", "barao vermelho" to "Rock", "jota quest" to "Rock", "word" to "Rock", "rock" to "Rock",
             "samba" to "Pagode", "samba e pagode" to "Pagode", "pagode" to "Pagode", "pagodes" to "Pagode",
             "exalta samba" to "Pagode", "pique novo" to "Pagode",
-            "axe" to "Acé music", "netinho" to "Acé music",
+            "axe" to "Axé music", "netinho" to "Axé music",
             "other" to "Outros", "unknown" to "Sertanejo"
         )
         return aliases[n] ?: raw.trim().replaceFirstChar { it.uppercase() }
@@ -1447,17 +1447,17 @@ class MainActivity : Activity() {
             "se eu te pego eu te envergo" to "Pagode",
             "de volta pro aconchego" to "MPB",
             "pra vc acreditar" to "Pagode",
-            "gostoso demais" to "Acé music",
+            "gostoso demais" to "Axé music",
             "where is the love" to "Hip-Hop romântico"
         )
         titleMap.entries.firstOrNull { (key, _) -> t.contains(normalizeMusicText(key)) }?.let { return it.value }
         val artistMap = mapOf(
-            "ed sheeran" to "Internacional", "netinho" to "Acé music",
+            "ed sheeran" to "Internacional", "netinho" to "Axé music",
             "alceu valenca" to "MPB", "almir sater" to "MPB",
             "exalta samba" to "Pagode", "pique novo" to "Pagode",
             "fat joe" to "Hip-Hop", "jota quest" to "Rock",
             "barao vermelho" to "Rock", "mastruz com leite" to "Forró",
-            "limao com mel" to "Forró", "e o tchan" to "Acé music",
+            "limao com mel" to "Forró", "e o tchan" to "Axé music",
             "nstanzinho" to "Arrocha"
         )
         artistMap.entries.firstOrNull { (key, _) -> a.contains(normalizeMusicText(key)) }?.let { return it.value }
