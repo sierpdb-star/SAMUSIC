@@ -348,11 +348,11 @@ class MainActivity : Activity() {
                 "Ano de lançamento" to meta(MediaMetadataRetriever.METADATA_KEY_YEAR),
                 "Compositor" to meta(MediaMetadataRetriever.METADATA_KEY_COMPOSER),
                 "Gênero" to track.genres.joinToString(", ").ifBlank { "Não informado" },
-                "Pasta" to track.folder)
+                "Origem" to track.folder)
         } catch (_: Exception) {
             listOf("Música" to track.title, "Artista / banda" to track.artist, "Álbum" to track.album,
                 "Ano de lançamento" to "Não informado", "Compositor" to "Não informado",
-                "Gênero" to track.genres.joinToString(", ").ifBlank { "Não informado" }, "Pasta" to track.folder)
+                "Gênero" to track.genres.joinToString(", ").ifBlank { "Não informado" }, "Origem" to track.folder)
         } finally { try { retriever.release() } catch (_: Exception) {} }
         val body = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(14), dp(8), dp(14), dp(8)) }
         fields.forEach { (key, value) ->
@@ -1303,7 +1303,7 @@ class MainActivity : Activity() {
         contentResolver.query(
             collection,
             projection,
-            "(${MediaStore.Audio.Media.IS_MUSIC} != 0 OR ${MediaStore.Audio.Media.DATA} LIKE '%WhatsApp%')",
+            null,
             null,
             "${MediaStore.Audio.Media.TITLE} COLLATE NOCASE ASC"
         )?.use { cursor ->
@@ -1467,15 +1467,21 @@ class MainActivity : Activity() {
 
     private fun canonicalFolderName(path: String): String {
         val segments = path.replace('\\', '/').split("/").filter { it.isNotBlank() }
-        val normalizedPath = normalizeMusicText(segments.joinToString(" "))
-        val folder = normalizeMusicText(segments.lastOrNull().orEmpty())
+        val normalizedSegments = segments.map { normalizeMusicText(it) }
+        val normalizedPath = normalizedSegments.joinToString(" ")
+        val folder = normalizedSegments.lastOrNull().orEmpty()
+
+        // Identifica a origem real do arquivo, sem confundir pastas com gêneros musicais.
         if (normalizedPath.contains("whatsapp")) return "Áudios do WhatsApp"
         if (normalizedPath.contains("editada") || normalizedPath.contains("edited") || normalizedPath.contains("edits")) return "Músicas editadas"
-        if (folder in setOf("download", "downloads", "baixado", "baixados", "downloaded")) return "Downloads"
-        if (folder.contains("samba") || folder.contains("pagode")) return "Samba e Pagode"
-        if (folder.contains("hip hop") || folder.contains("hiphop") || folder == "rap" || folder.startsWith("rap ")) return "Rap / Hip-Hop"
-        if (folder.contains("universitario") && folder.contains("sertanejo")) return "Sertanejo Universitário"
-        if (folder.contains("sertanejo")) return "Sertanejo"
+        if (normalizedPath.contains("bluetooth")) return "Bluetooth"
+        if (normalizedPath.contains("telegram")) return "Telegram"
+        if (normalizedPath.contains("download") || normalizedPath.contains("baixado")) return "Downloads"
+        if (normalizedPath.contains("gravador") || normalizedPath.contains("recordings") || normalizedPath.contains("recording") || normalizedPath.contains("voice recorder") || normalizedPath.contains("gravacoes")) return "Gravações"
+        if (normalizedPath.contains("received") || normalizedPath.contains("recebidos") || normalizedPath.contains("transfer")) return "Áudios transferidos"
+        if (folder in setOf("music", "musica", "musicas", "my music")) return "Músicas do aparelho"
+        if (folder in setOf("audio", "audios")) return "Áudios do aparelho"
+
         return segments.lastOrNull()?.takeIf { it.isNotBlank() } ?: "Pasta desconhecida"
     }
 
