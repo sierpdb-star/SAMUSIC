@@ -48,6 +48,7 @@ class MainActivity : Activity() {
     private lateinit var genreBar: LinearLayout
     private lateinit var folderBar: LinearLayout
     private lateinit var libraryBar: LinearLayout
+    private lateinit var listHeading: TextView
     private lateinit var nowPlaying: TextView
     private lateinit var miniTitle: TextView
     private lateinit var miniArtist: TextView
@@ -61,7 +62,7 @@ class MainActivity : Activity() {
     private val tracks = mutableListOf<Track>()
     private var selectedGenre = "Todos"
     private var selectedFolder = "Todas as músicas"
-    private var libraryMode = "Todas"
+    private var libraryMode = "Minhas músicas"
     private var selectedArtist = "Todos"
     private var selectedAlbum = "Todos"
     private var selectedPlaylist = ""
@@ -215,7 +216,7 @@ class MainActivity : Activity() {
             addView(genreBar)
         }
 
-        val heading = sectionHeading("MINHAS MÚSICAS")
+        listHeading = sectionHeading("MINHAS MÚSICAS")
         list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         val scroll = ScrollView(this).apply {
             isFillViewport = false
@@ -233,7 +234,7 @@ class MainActivity : Activity() {
         ).apply { topMargin = 14 })
         root.addView(genreHeadingRow)
         root.addView(genreScroll)
-        root.addView(heading)
+        root.addView(listHeading)
         root.addView(scroll, LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f
         ))
@@ -1544,9 +1545,12 @@ class MainActivity : Activity() {
         if (!::libraryBar.isInitialized) return
         libraryBar.removeAllViews()
         val modes = listOf("Minhas músicas", "Áudios do WhatsApp", "Outros áudios")
+        if (::listHeading.isInitialized) listHeading.text = libraryMode.uppercase()
         modes.forEach { mode ->
             libraryBar.addView(makeFilterChip(mode, libraryMode == mode) {
                 libraryMode = mode
+                selectedGenre = "Todos"
+                listHeading.text = mode.uppercase()
                 selectedArtist = "Todos"
                 selectedAlbum = "Todos"
                 selectedPlaylist = ""
