@@ -1550,10 +1550,9 @@ class MainActivity : Activity() {
         if (::listHeading.isInitialized) listHeading.text = libraryMode.uppercase()
 
         val rows = listOf(
-            listOf("Minhas músicas", "Áudios do WhatsApp"),
-            listOf("Playlists", "Faixas"),
-            listOf("Favoritos", "Artistas"),
-            listOf("Álbuns", "Mais tocadas")
+            listOf("Minhas músicas", "Favoritos", "Faixas"),
+            listOf("Playlists", "Artistas", "Álbuns"),
+            listOf("Áudios do WhatsApp", "Mais tocadas")
         )
         rows.forEachIndexed { index, labels ->
             val row = LinearLayout(this).apply {
