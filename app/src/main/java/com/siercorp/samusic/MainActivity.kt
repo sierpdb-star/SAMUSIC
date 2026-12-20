@@ -65,6 +65,9 @@ class MainActivity : Activity() {
     private var selectedAlbum = "Todos"
     private var selectedPlaylist = ""
     private val prefs by lazy { getSharedPreferences("samusic_library", MODE_PRIVATE) }
+    private fun customFolders() = prefs.getStringSet("custom_folders", emptySet()).orEmpty().toMutableSet()
+    private fun folderMap() = JSONObject(prefs.getString("folder_assignments", "{}") ?: "{}")
+    private fun effectiveFolder(t: Track) = folderMap().optString(t.uri.toString(), t.folder)
     private val requestCodeAudio = 410
     private val requestCodeWhatsApp = 511
     private var importedId = -1L
@@ -200,14 +203,20 @@ class MainActivity : Activity() {
             isHorizontalScrollBarEnabled = false
             addView(libraryBar)
         }
+        val folderHeadingRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         val folderHeading = sectionHeading("ORIGEM DAS MÚSICAS")
+        folderHeadingRow.addView(folderHeading, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        folderHeadingRow.addView(makeControl("＋ Pasta") { createFolder() })
         folderBar = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         val folderScroll = HorizontalScrollView(this).apply {
             isHorizontalScrollBarEnabled = false
             addView(folderBar)
         }
 
+        val genreHeadingRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         val genreHeading = sectionHeading("GÊNEROS")
+        genreHeadingRow.addView(genreHeading, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        genreHeadingRow.addView(makeControl("＋ Gênero") { createGenreFolder() })
         genreBar = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         val genreScroll = HorizontalScrollView(this).apply {
             isHorizontalScrollBarEnabled = false
@@ -230,9 +239,9 @@ class MainActivity : Activity() {
         root.addView(searchInput, LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
         ).apply { topMargin = 14 })
-        root.addView(folderHeading)
+        root.addView(folderHeadingRow)
         root.addView(folderScroll)
-        root.addView(genreHeading)
+        root.addView(genreHeadingRow)
         root.addView(genreScroll)
         root.addView(heading)
         root.addView(scroll, LinearLayout.LayoutParams(
@@ -983,7 +992,7 @@ class MainActivity : Activity() {
                 setDescription("Download autorizado • ${track.provider} • ${track.license}")
                 setMimeType("audio/$extension")
                 setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
-                setDestinationInExternalPublicDir(Environment.DIRECTORY_MUSIC, "SAMUSIC/$safeTitle.$extension")
+                setDestinationInExternalPublicDir(Environment.DIRECTORY_MUSIC, "SAMUSIC/ORIGEM DAS MÚSICAS/Downloads/$safeTitle.$extension")
                 setAllowedOverMetered(true)
                 setAllowedOverRoaming(false)
             }
@@ -1687,41 +1696,69 @@ class MainActivity : Activity() {
             }.show()
     }
 
+    private fun createFolder() {
+        val input=neonInput("Nome da pasta")
+        AlertDialog.Builder(this).setTitle("Criar pasta").setView(input).setNegativeButton("Cancelar",null).setPositiveButton("Criar"){_,_->
+            val name=input.text.toString().trim()
+            if(name.isNotBlank()){val names=customFolders();if(names.any{it.equals(name,true)})Toast.makeText(this,"Essa pasta já existe.",Toast.LENGTH_SHORT).show()
+            else{names.add(name);prefs.edit().putStringSet("custom_folders",names).apply();selectedFolder=name;renderFolderFilters();renderTracks()}}
+        }.show().apply{window?.setBackgroundDrawable(neonCard())}
+    }
+    private fun createGenreFolder() {
+        val input=neonInput("Nome do gênero")
+        AlertDialog.Builder(this).setTitle("Criar pasta de gênero").setView(input).setNegativeButton("Cancelar",null).setPositiveButton("Criar"){_,_->
+            val name=input.text.toString().trim()
+            if(name.isNotBlank()){val names=prefs.getStringSet("custom_genres",emptySet()).orEmpty().toMutableSet();names.add(name)
+            prefs.edit().putStringSet("custom_genres",names).apply();selectedGenre=name;renderGenreFilters();renderTracks()}
+        }.show().apply{window?.setBackgroundDrawable(neonCard())}
+    }
+    private fun folderActions(name:String,custom:Boolean){
+        val options=if(custom)arrayOf("Abrir","Renomear","Excluir")else arrayOf("Abrir")
+        AlertDialog.Builder(this).setTitle(name).setItems(options){_,which->
+            if(which==0){selectedFolder=name;renderFolderFilters();renderTracks()}
+            if(custom&&which==1){
+                val input=neonInput("Novo nome").apply{setText(name)}
+                AlertDialog.Builder(this).setTitle("Renomear pasta").setView(input).setNegativeButton("Cancelar",null).setPositiveButton("Salvar"){_,_->
+                    val newer=input.text.toString().trim()
+                    if(newer.isNotBlank()){val names=customFolders();names.remove(name);names.add(newer);val map=folderMap();val keys=map.keys();val changed=mutableListOf<String>()
+                    while(keys.hasNext()){val k=keys.next();if(map.optString(k)==name)changed.add(k)};changed.forEach{map.put(it,newer)}
+                    prefs.edit().putStringSet("custom_folders",names).putString("folder_assignments",map.toString()).apply()
+                    if(selectedFolder==name)selectedFolder=newer;renderFolderFilters();renderTracks()}
+                }.show().apply{window?.setBackgroundDrawable(neonCard())}
+            }
+            if(custom&&which==2)AlertDialog.Builder(this).setTitle("Excluir pasta").setMessage("Excluir a pasta? As músicas não serão apagadas e voltarão à origem.")
+                .setNegativeButton("Cancelar",null).setPositiveButton("Excluir"){_,_->
+                    val names=customFolders();names.remove(name);val map=folderMap();val keys=map.keys();val remove=mutableListOf<String>()
+                    while(keys.hasNext()){val k=keys.next();if(map.optString(k)==name)remove.add(k)};remove.forEach{map.remove(it)}
+                    prefs.edit().putStringSet("custom_folders",names).putString("folder_assignments",map.toString()).apply()
+                    if(selectedFolder==name)selectedFolder="Todas as músicas";renderFolderFilters();renderTracks()
+                }.show().apply{window?.setBackgroundDrawable(neonCard())}
+        }.show().apply{window?.setBackgroundDrawable(neonCard())}
+    }
+    private fun moveTrack(track:Track){
+        val names=customFolders().toList().sorted()
+        if(names.isEmpty()){Toast.makeText(this,"Crie uma pasta primeiro.",Toast.LENGTH_SHORT).show();return}
+        AlertDialog.Builder(this).setTitle("Mover ${track.title}").setItems(names.toTypedArray()){_,which->
+            val map=folderMap();map.put(track.uri.toString(),names[which]);prefs.edit().putString("folder_assignments",map.toString()).apply()
+            selectedFolder=names[which];renderFolderFilters();renderTracks()
+        }.show().apply{window?.setBackgroundDrawable(neonCard())}
+    }
     private fun renderFolderFilters() {
-        if (!::folderBar.isInitialized) return
+        if(!::folderBar.isInitialized)return
         folderBar.removeAllViews()
-        val names = tracks.map { it.folder }.distinct()
-            .filterNot { it == "Áudios transferidos" || it == "Áudios do WhatsApp" || it == "Músicas editadas" }
-            .sortedBy { it.lowercase() }
-        val options = listOf("Todas as músicas") +
-            (if (tracks.any { it.folder == "Áudios transferidos" }) listOf("Áudios transferidos") else emptyList()) +
-            names + listOf("Áudios do WhatsApp") +
-            (if (tracks.any { it.folder == "Músicas editadas" }) listOf("Músicas editadas") else emptyList())
-        options.forEach { name ->
-            val count = if (name == "Todas as músicas") tracks.count { belongsToAllMusic(it) } else tracks.count { it.folder == name }
-            val folderRow = LinearLayout(this).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL
-            }
-            folderRow.addView(makeFilterChip("$name ($count)", selectedFolder == name) {
-                selectedFolder = name
-                renderFolderFilters()
-                renderTracks()
-            }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-            if (name != "Todas as músicas") {
-                folderRow.addView(trashAction("Excluir pasta") {
-                    val folderTracks = tracks.filter { it.folder == name }
-                    confirmTrashTracks("a pasta $name", folderTracks.map { it.uri })
-                }, LinearLayout.LayoutParams(dp(34), dp(38)).apply { marginStart = dp(3) })
-            }
-            folderBar.addView(folderRow, filterParams())
+        val names=(tracks.map{it.folder}+customFolders()).distinct().sorted()
+        (listOf("Todas as músicas")+names).forEach{name->
+            val count=if(name=="Todas as músicas")tracks.count{belongsToAllMusic(it)}else tracks.count{effectiveFolder(it)==name||it.folder==name}
+            val chip=makeFilterChip("$name ($count)",selectedFolder==name){selectedFolder=name;renderFolderFilters();renderTracks()}
+            chip.setOnLongClickListener{folderActions(name,name in customFolders());true}
+            folderBar.addView(chip,filterParams())
         }
     }
 
     private fun renderGenreFilters() {
         if (!::genreBar.isInitialized) return
         genreBar.removeAllViews()
-        val names = tracks.flatMap { it.genres }.distinct().sortedBy { it.lowercase() }
+        val names = (tracks.flatMap { it.genres } + prefs.getStringSet("custom_genres", emptySet()).orEmpty()).distinct().sortedBy { it.lowercase() }
         val options = listOf("Todos") + names + if (tracks.any { it.genres.isEmpty() }) listOf("Sem gênero") else emptyList()
         options.forEach { name ->
             val count = when (name) {
@@ -1777,8 +1814,9 @@ class MainActivity : Activity() {
                 "Sem gênero" -> track.genres.isEmpty()
                 else -> selectedGenre in track.genres
             }
-            val matchesFolder = if (selectedFolder == "Todas as músicas") belongsToAllMusic(track) else track.folder == selectedFolder
-            inLibraryMode && matchesGenre && matchesFolder && (
+            val matchesArtist = selectedArtist == "Todos" || track.artist.contains(selectedArtist, ignoreCase = true)
+            val matchesFolder = if (selectedFolder == "Todas as músicas") belongsToAllMusic(track) else effectiveFolder(track) == selectedFolder || track.folder == selectedFolder
+            inLibraryMode && matchesGenre && matchesArtist && matchesFolder && (
                 query.isBlank() ||
                     track.title.contains(query, ignoreCase = true) ||
                     track.artist.contains(query, ignoreCase = true) ||
@@ -1848,6 +1886,12 @@ class MainActivity : Activity() {
                 setTextColor(0xFFCE55FF.toInt())
                 setOnClickListener { showTrackInfo(track) }
             }, LinearLayout.LayoutParams(dp(30), dp(56)))
+            row.addView(TextView(this).apply {
+                text="⋮";textSize=23f;gravity=Gravity.CENTER;setTextColor(0xFFCE55FF.toInt())
+                setOnClickListener{AlertDialog.Builder(this@MainActivity).setTitle(track.title)
+                    .setItems(arrayOf("Mover para pasta","Informações")){_,which->if(which==0)moveTrack(track)else showTrackInfo(track)}
+                    .show().apply{window?.setBackgroundDrawable(neonCard())}}
+            },LinearLayout.LayoutParams(dp(30),dp(56)))
             row.addView(trashAction("Excluir ${track.title}") {
                 confirmTrashTracks(track.title, listOf(track.uri))
             }, LinearLayout.LayoutParams(dp(38), dp(56)))
