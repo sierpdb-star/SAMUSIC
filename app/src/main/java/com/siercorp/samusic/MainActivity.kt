@@ -234,7 +234,7 @@ class MainActivity : Activity() {
         playbackModeBar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
-            visibility = android.view.View.GONE
+            visibility = android.view.View.VISIBLE
             setPadding(dp(4), dp(2), dp(4), dp(2))
         }
         listOf("↻¹" to "1×", "∞" to "EVER", "↻" to "ALL", "⤨" to "ALEATÓRIO").forEach { (symbol, mode) ->
