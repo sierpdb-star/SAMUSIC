@@ -67,6 +67,7 @@ class MainActivity : Activity() {
     private val prefs by lazy { getSharedPreferences("samusic_library", MODE_PRIVATE) }
     private fun customFolders() = prefs.getStringSet("custom_folders", emptySet()).orEmpty().toMutableSet()
     private fun folderMap() = JSONObject(prefs.getString("folder_assignments", "{}") ?: "{}")
+    private fun genreMap() = JSONObject(prefs.getString("genre_assignments", "{}") ?: "{}")
     private fun effectiveFolder(t: Track) = folderMap().optString(t.uri.toString(), t.folder)
     private val requestCodeAudio = 410
     private val requestCodeWhatsApp = 511
@@ -1331,8 +1332,11 @@ class MainActivity : Activity() {
                 val inferred = inferredGenre(title, artist, folder)
                 val foundGenres = inferred?.let { setOf(it) }
                     ?: rawGenres.map { canonicalGenre(it) }.toSet()
+                val trackUri = ContentUris.withAppendedId(collection, id)
+                val customGenre = genreMap().optString(trackUri.toString(), "")
+                val finalGenres = if (customGenre.isNotBlank()) setOf(customGenre) else foundGenres
                 val album = cursor.getString(albumColumn)?.takeIf { it.isNotBlank() } ?: "Álbum desconhecido"
-                tracks.add(Track(id, title, artist, foundGenres, folder, ContentUris.withAppendedId(collection, id), album))
+                tracks.add(Track(id, title, artist, finalGenres, folder, trackUri, album))
             }
         }
 
@@ -1741,6 +1745,30 @@ class MainActivity : Activity() {
                 }.show().apply{window?.setBackgroundDrawable(neonCard())}
         }.show().apply{window?.setBackgroundDrawable(neonCard())}
     }
+    private fun setTrackGenre(track:Track) {
+        val genres=(tracks.flatMap{it.genres}+prefs.getStringSet("custom_genres",emptySet()).orEmpty()).distinct().sorted()
+        val options=listOf("Sem gênero")+genres+listOf("＋ Criar gênero")
+        AlertDialog.Builder(this).setTitle("Gênero da música").setItems(options.toTypedArray()){_,which->
+            if(options[which]=="＋ Criar gênero"){
+                val input=neonInput("Nome do gênero")
+                AlertDialog.Builder(this).setTitle("Criar gênero").setView(input).setNegativeButton("Cancelar",null)
+                    .setPositiveButton("Salvar"){_,_->
+                        val name=input.text.toString().trim()
+                        if(name.isNotBlank()){
+                            val all=prefs.getStringSet("custom_genres",emptySet()).orEmpty().toMutableSet();all.add(name)
+                            prefs.edit().putStringSet("custom_genres",all).apply()
+                            val map=genreMap();map.put(track.uri.toString(),name);prefs.edit().putString("genre_assignments",map.toString()).apply()
+                            loadTracks()
+                        }
+                    }.show().apply{window?.setBackgroundDrawable(neonCard())}
+            }else{
+                val map=genreMap()
+                if(options[which]=="Sem gênero")map.remove(track.uri.toString())else map.put(track.uri.toString(),options[which])
+                prefs.edit().putString("genre_assignments",map.toString()).apply();loadTracks()
+            }
+        }.show().apply{window?.setBackgroundDrawable(neonCard())}
+    }
+
     private fun moveTrack(track:Track){
         val names=customFolders().toList().sorted()
         if(names.isEmpty()){Toast.makeText(this,"Crie uma pasta primeiro.",Toast.LENGTH_SHORT).show();return}
@@ -1897,7 +1925,7 @@ class MainActivity : Activity() {
             row.addView(TextView(this).apply {
                 text="⋮";textSize=23f;gravity=Gravity.CENTER;setTextColor(0xFFCE55FF.toInt())
                 setOnClickListener{AlertDialog.Builder(this@MainActivity).setTitle(track.title)
-                    .setItems(arrayOf("Mover para pasta","Informações")){_,which->if(which==0)moveTrack(track)else showTrackInfo(track)}
+                    .setItems(arrayOf("Mover para pasta","Definir gênero","Informações")){_,which->when(which){0->moveTrack(track);1->setTrackGenre(track);else->showTrackInfo(track)}}
                     .show().apply{window?.setBackgroundDrawable(neonCard())}}
             },LinearLayout.LayoutParams(dp(30),dp(56)))
             row.addView(trashAction("Excluir ${track.title}") {
