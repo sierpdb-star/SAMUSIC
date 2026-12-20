@@ -918,21 +918,66 @@ class MainActivity : Activity() {
     private fun showArtistPicker() {
         val artists = tracks.map { it.artist }.distinct().sorted()
         if (artists.isEmpty()) return
-        AlertDialog.Builder(this).setTitle("Escolher artista")
-            .setItems((listOf("Todos") + artists).toTypedArray()) { _, which ->
-                selectedArtist = (listOf("Todos") + artists)[which]
-                renderTracks()
-            }.show()
+        showNeonChoiceDialog("Escolher artista", listOf("Todos") + artists, selectedArtist) {
+            selectedArtist = it
+            renderTracks()
+        }
     }
 
     private fun showAlbumPicker() {
         val albums = tracks.map { it.album }.distinct().sorted()
         if (albums.isEmpty()) return
-        AlertDialog.Builder(this).setTitle("Escolher álbum")
-            .setItems((listOf("Todos") + albums).toTypedArray()) { _, which ->
-                selectedAlbum = (listOf("Todos") + albums)[which]
-                renderTracks()
-            }.show()
+        showNeonChoiceDialog("Escolher álbum", listOf("Todos") + albums, selectedAlbum) {
+            selectedAlbum = it
+            renderTracks()
+        }
+    }
+
+    private fun showNeonChoiceDialog(
+        title: String,
+        options: List<String>,
+        selected: String,
+        onChoose: (String) -> Unit
+    ) {
+        val content = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(14), dp(8), dp(14), dp(8))
+        }
+        val scroll = ScrollView(this).apply {
+            isFillViewport = false
+            addView(content)
+        }
+        options.forEach { option ->
+            val item = TextView(this).apply {
+                text = option
+                textSize = 15f
+                setTextColor(if (option == selected) 0xFFFFFFFF.toInt() else 0xFFF4E9FF.toInt())
+                setPadding(dp(16), dp(15), dp(16), dp(15))
+                background = android.graphics.drawable.GradientDrawable().apply {
+                    setColor(if (option == selected) 0xFF38204D.toInt() else 0xFF191321.toInt())
+                    cornerRadius = dp(11).toFloat()
+                    setStroke(dp(1), 0xFFCE55FF.toInt())
+                }
+                isClickable = true
+                isFocusable = true
+                setOnClickListener {
+                    onChoose(option)
+                    (parent as? android.view.ViewGroup)?.let { }
+                    // Close the selection window after applying the filter.
+                    (tag as? AlertDialog)?.dismiss()
+                }
+            }
+            content.addView(item, LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = dp(8) })
+        }
+        val dialog = AlertDialog.Builder(this)
+            .setTitle(title)
+            .setView(scroll)
+            .setNegativeButton("Fechar", null)
+            .create()
+        for (i in 0 until content.childCount) content.getChildAt(i).tag = dialog
+        dialog.show()
     }
 
     private fun showPlaylistPicker() {
