@@ -2,6 +2,12 @@ package com.siercorp.samusic
 
 import android.Manifest
 import android.app.Activity
+import java.net.URLEncoder
+import java.net.URL
+import java.net.HttpURLConnection
+import org.json.JSONObject
+import android.os.Environment
+import android.app.DownloadManager
 import android.app.AlertDialog
 import android.content.Intent
 import android.media.MediaMetadataRetriever
@@ -686,6 +692,8 @@ class MainActivity : Activity() {
         })
         content.addView(neonAction("Extrair de arquivos") { chooseAudioFiles() },
             LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(10) })
+        content.addView(neonAction("Pesquisar e baixar músicas autorizadas") { showLicensedMusicSearch() },
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(10) })
         content.addView(neonAction("Converter do YouTube") { showYoutubeImportDialog() },
             LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         AlertDialog.Builder(this).setTitle("Importar áudio").setView(content)
@@ -693,6 +701,150 @@ class MainActivity : Activity() {
                 window?.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(0xFF000000.toInt()))
                 getButton(AlertDialog.BUTTON_NEGATIVE)?.setTextColor(0xFFCE55FF.toInt())
             }
+    }
+
+
+    private data class LicensedAudio(
+        val title: String, val creator: String, val license: String,
+        val licenseUrl: String, val audioUrl: String, val landingUrl: String,
+        val fileType: String
+    )
+
+    private fun showLicensedMusicSearch() {
+        val content = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16), dp(8), dp(16), dp(8))
+            setBackgroundColor(0xFF000000.toInt())
+        }
+        val query = neonInput("Nome da música, artista ou gênero")
+        content.addView(TextView(this).apply {
+            text = "Catálogo de músicas com licenças que permitem uso comercial. Confira a licença antes de usar ou compartilhar."
+            textSize = 12f
+            setTextColor(0xFFD8C5E8.toInt())
+            setPadding(0, 0, 0, dp(10))
+        })
+        content.addView(query, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(10) })
+        content.addView(neonAction("Pesquisar músicas") {
+            val term = query.text.toString().trim()
+            if (term.isBlank()) query.error = "Digite o nome da música ou artista"
+            else searchLicensedAudio(term)
+        }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        AlertDialog.Builder(this).setTitle("Músicas autorizadas").setView(content)
+            .setNegativeButton("Fechar", null).show().apply {
+                window?.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(0xFF000000.toInt()))
+                getButton(AlertDialog.BUTTON_NEGATIVE)?.setTextColor(0xFFCE55FF.toInt())
+            }
+    }
+
+    private fun searchLicensedAudio(term: String) {
+        Toast.makeText(this, "Pesquisando músicas com licença comercial...", Toast.LENGTH_SHORT).show()
+        Thread {
+            var failure: String? = null
+            val results = mutableListOf<LicensedAudio>()
+            try {
+                val encoded = URLEncoder.encode(term, "UTF-8")
+                val endpoint = URL("https://api.openverse.org/v1/audio/?q=$encoded&category=music&license_type=commercial&page_size=20")
+                val connection = (endpoint.openConnection() as HttpURLConnection).apply {
+                    requestMethod = "GET"
+                    connectTimeout = 15000
+                    readTimeout = 20000
+                    setRequestProperty("Accept", "application/json")
+                    setRequestProperty("User-Agent", "SAMUSIC-Android/1.0 SIER-CORP")
+                }
+                try {
+                    if (connection.responseCode !in 200..299) throw Exception("Catálogo respondeu HTTP ${connection.responseCode}")
+                    val body = connection.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+                    val array = JSONObject(body).optJSONArray("results")
+                    if (array != null) for (i in 0 until array.length()) {
+                        val item = array.optJSONObject(i) ?: continue
+                        val license = item.optString("license").lowercase()
+                        val licenseType = item.optString("license_type").lowercase()
+                        val audioUrl = item.optString("url")
+                        val fileType = item.optString("filetype").lowercase()
+                        if (license !in setOf("cc0", "pdm", "by", "by-sa")) continue
+                        if (licenseType.isNotBlank() && licenseType != "commercial") continue
+                        if (!audioUrl.startsWith("https://") || fileType !in setOf("mp3", "mpeg", "ogg", "wav", "flac", "m4a")) continue
+                        results.add(LicensedAudio(
+                            item.optString("title").ifBlank { "Faixa sem título" },
+                            item.optString("creator").ifBlank { "Autor não informado" },
+                            license.uppercase() + (item.optString("license_version").takeIf { it.isNotBlank() }?.let { " $it" } ?: ""),
+                            item.optString("license_url"), audioUrl,
+                            item.optString("foreign_landing_url"), fileType
+                        ))
+                    }
+                } finally { connection.disconnect() }
+            } catch (e: Exception) {
+                failure = e.message ?: "Falha ao consultar o catálogo."
+            }
+            runOnUiThread {
+                when {
+                    failure != null -> Toast.makeText(this, "Não foi possível pesquisar: $failure", Toast.LENGTH_LONG).show()
+                    results.isEmpty() -> Toast.makeText(this, "Nenhuma faixa compatível encontrada. Tente outro termo.", Toast.LENGTH_LONG).show()
+                    else -> showLicensedAudioResults(results)
+                }
+            }
+        }.start()
+    }
+
+    private fun showLicensedAudioResults(results: List<LicensedAudio>) {
+        val content = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(12), dp(8), dp(12), dp(8))
+            setBackgroundColor(0xFF000000.toInt())
+        }
+        results.forEach { track ->
+            val card = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(12), dp(10), dp(12), dp(10))
+                background = neonCard()
+            }
+            card.addView(TextView(this).apply {
+                text = track.title
+                textSize = 15f
+                typeface = android.graphics.Typeface.DEFAULT_BOLD
+                setTextColor(0xFFFFFFFF.toInt())
+            })
+            card.addView(TextView(this).apply {
+                text = "Artista: ${track.creator}\nLicença: ${track.license}"
+                textSize = 12f
+                setTextColor(0xFFD8C5E8.toInt())
+                setPadding(0, dp(4), 0, dp(8))
+            })
+            card.addView(neonAction("Baixar para a biblioteca") { downloadLicensedAudio(track) })
+            card.addView(neonAction("Ver licença e origem") {
+                val page = track.landingUrl.ifBlank { track.licenseUrl }
+                if (page.startsWith("https://")) startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(page)))
+                else Toast.makeText(this, "Informações da licença indisponíveis.", Toast.LENGTH_SHORT).show()
+            }.apply { textSize = 12f; setPadding(dp(8), dp(8), dp(8), dp(8)) })
+            content.addView(card, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(9) })
+        }
+        AlertDialog.Builder(this).setTitle("${results.size} músicas encontradas")
+            .setView(ScrollView(this).apply { addView(content) })
+            .setNegativeButton("Fechar", null).show().apply {
+                window?.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(0xFF000000.toInt()))
+                getButton(AlertDialog.BUTTON_NEGATIVE)?.setTextColor(0xFFCE55FF.toInt())
+            }
+    }
+
+    private fun downloadLicensedAudio(track: LicensedAudio) {
+        try {
+            val safeTitle = track.title.replace(Regex("[^A-Za-z0-9 _-]"), "").trim().take(70).ifBlank { "SAMUSIC-audio" }
+            val extension = if (track.fileType == "mpeg") "mp3" else track.fileType
+            val request = DownloadManager.Request(Uri.parse(track.audioUrl)).apply {
+                setTitle(track.title)
+                setDescription("Download autorizado • ${track.license}")
+                setMimeType("audio/$extension")
+                setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
+                setDestinationInExternalPublicDir(Environment.DIRECTORY_MUSIC, "SAMUSIC/$safeTitle.$extension")
+                setAllowedOverMetered(true)
+                setAllowedOverRoaming(false)
+            }
+            val manager = getSystemService(DOWNLOAD_SERVICE) as DownloadManager
+            manager.enqueue(request)
+            Toast.makeText(this, "Download iniciado. O arquivo será salvo em Música/SAMUSIC.", Toast.LENGTH_LONG).show()
+        } catch (e: Exception) {
+            Toast.makeText(this, "Não foi possível iniciar o download: ${e.message}", Toast.LENGTH_LONG).show()
+        }
     }
 
     private fun showYoutubeImportDialog() {
