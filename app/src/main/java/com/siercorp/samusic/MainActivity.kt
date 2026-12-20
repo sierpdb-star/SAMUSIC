@@ -1551,7 +1551,7 @@ class MainActivity : Activity() {
         val modes = listOf("Minhas músicas", "Áudios do WhatsApp", "Playlists", "Faixas")
         if (::listHeading.isInitialized) listHeading.text = libraryMode.uppercase()
         modes.forEach { mode ->
-            libraryBar.addView(makeFilterChip(if (mode == "Áudios do WhatsApp") "Áudios do\\nWhatsApp" else mode, libraryMode == mode) {
+            libraryBar.addView(makeFilterChip(if (mode == "Áudios do WhatsApp") "Áudios do\nWhatsApp" else mode, libraryMode == mode) {
                 libraryMode = mode
                 selectedGenre = "Todos"
                 listHeading.text = mode.uppercase()
