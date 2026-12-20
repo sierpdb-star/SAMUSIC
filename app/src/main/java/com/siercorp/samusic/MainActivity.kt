@@ -66,6 +66,9 @@ class MainActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (prefs.getString("profile_name", null).equals("Fulano", ignoreCase = true)) {
+            prefs.edit().putString("profile_name", "Perfil").apply()
+        }
         buildScreen()
         requestAudioAccess()
     }
