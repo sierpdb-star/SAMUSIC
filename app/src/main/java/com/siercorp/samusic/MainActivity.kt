@@ -237,7 +237,7 @@ class MainActivity : Activity() {
             visibility = android.view.View.VISIBLE
             setPadding(dp(4), dp(2), dp(4), dp(2))
         }
-        listOf("↻¹" to "1×", "∞" to "EVER", "↻" to "ALL", "⤨" to "ALEATÓRIO").forEach { (symbol, mode) ->
+        listOf("↻¹" to "1×", "∞" to "EVER", "↻" to "ALL", "▶" to "ALEATÓRIO").forEach { (symbol, mode) ->
             val button = TextView(this).apply {
                 text = symbol
                 tag = mode
@@ -255,8 +255,12 @@ class MainActivity : Activity() {
                     playbackMode = mode
                     prefs.edit().putString("playback_mode", mode).apply()
                     refreshPlaybackModeButtons()
-                    startService(Intent(this@MainActivity, PlaybackService::class.java)
-                        .setAction(PlaybackService.ACTION_SET_MODE).putExtra(PlaybackService.EXTRA_MODE, mode))
+                    if (mode == "ALEATÓRIO") {
+                        playRandomFromCurrentList()
+                    } else {
+                        startService(Intent(this@MainActivity, PlaybackService::class.java)
+                            .setAction(PlaybackService.ACTION_SET_MODE).putExtra(PlaybackService.EXTRA_MODE, mode))
+                    }
                 }
             }
             playbackModeBar.addView(button, LinearLayout.LayoutParams(0, dp(34), 1f))
@@ -2173,6 +2177,27 @@ class MainActivity : Activity() {
             putStringArrayListExtra(PlaybackService.EXTRA_ARTISTS, ArrayList(queue.map { it.artist }))
             putExtra(PlaybackService.EXTRA_INDEX, index)
             putExtra(PlaybackService.EXTRA_MODE, playbackMode)
+        }
+        if (Build.VERSION.SDK_INT >= 26) startForegroundService(intent) else startService(intent)
+    }
+
+    private fun playRandomFromCurrentList() {
+        val queue = visibleTracks.toList()
+        if (queue.isEmpty()) {
+            Toast.makeText(this, "Esta pasta não tem músicas para reprodução aleatória.", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val chosen = queue.random()
+        currentTrack = chosen
+        nowPlaying.text = "Tocando aleatoriamente: ${chosen.title} — ${chosen.artist}"
+        updateMiniPlayer(chosen)
+        val intent = Intent(this, PlaybackService::class.java).apply {
+            action = PlaybackService.ACTION_PLAY
+            putStringArrayListExtra(PlaybackService.EXTRA_URIS, ArrayList(queue.map { it.uri.toString() }))
+            putStringArrayListExtra(PlaybackService.EXTRA_TITLES, ArrayList(queue.map { it.title }))
+            putStringArrayListExtra(PlaybackService.EXTRA_ARTISTS, ArrayList(queue.map { it.artist }))
+            putExtra(PlaybackService.EXTRA_INDEX, queue.indexOf(chosen))
+            putExtra(PlaybackService.EXTRA_MODE, "ALEATÓRIO")
         }
         if (Build.VERSION.SDK_INT >= 26) startForegroundService(intent) else startService(intent)
     }
