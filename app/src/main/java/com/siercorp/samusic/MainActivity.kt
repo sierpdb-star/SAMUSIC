@@ -1612,7 +1612,13 @@ class MainActivity : Activity() {
     }
 
     private fun showArtistPicker() {
-        val artists = tracks.filter { selectedGenre == "Todos" || selectedGenre in it.genres }
+        val artists = tracks.filter {
+            when (selectedGenre) {
+                "Sem gênero" -> it.genres.isEmpty()
+                "Todos" -> true
+                else -> selectedGenre in it.genres
+            }
+        }
             .map { it.artist.split(Regex("(?i)\\b(feat|ft|participacao|part)\\b")).first().trim() }
             .filter { it.isNotBlank() }.distinctBy { normalizeMusicText(it) }.sorted()
         if (artists.isEmpty()) return
@@ -1768,8 +1774,10 @@ class MainActivity : Activity() {
             }
             genreBar.addView(makeFilterChip("$name ($count)", selectedGenre == name) {
                 selectedGenre = name
+                selectedArtist = "Todos"
                 renderGenreFilters()
                 renderTracks()
+                if (name == "Sem gênero") showArtistPicker()
             }, filterParams())
         }
     }
