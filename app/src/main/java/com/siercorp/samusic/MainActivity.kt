@@ -200,7 +200,7 @@ class MainActivity : Activity() {
             isHorizontalScrollBarEnabled = false
             addView(libraryBar)
         }
-        val folderHeading = sectionHeading("PASTAS DO APARELHO")
+        val folderHeading = sectionHeading("ORIGEM DAS MÚSICAS")
         folderBar = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         val folderScroll = HorizontalScrollView(this).apply {
             isHorizontalScrollBarEnabled = false
@@ -1303,7 +1303,7 @@ class MainActivity : Activity() {
         contentResolver.query(
             collection,
             projection,
-            "${MediaStore.Audio.Media.IS_MUSIC} != 0",
+            "(${MediaStore.Audio.Media.IS_MUSIC} != 0 OR ${MediaStore.Audio.Media.DATA} LIKE '%WhatsApp%')",
             null,
             "${MediaStore.Audio.Media.TITLE} COLLATE NOCASE ASC"
         )?.use { cursor ->
@@ -1408,7 +1408,7 @@ class MainActivity : Activity() {
         val segments = path.replace('\\', '/').split("/").filter { it.isNotBlank() }
         val normalizedPath = normalizeMusicText(segments.joinToString(" "))
         val folder = normalizeMusicText(segments.lastOrNull().orEmpty())
-        if (normalizedPath.contains("whatsapp")) return "WhatsApp"
+        if (normalizedPath.contains("whatsapp")) return "Áudios do WhatsApp"
         if (normalizedPath.contains("editada") || normalizedPath.contains("edited") || normalizedPath.contains("edits")) return "Músicas editadas"
         if (folder in setOf("download", "downloads", "baixado", "baixados", "downloaded")) return "Downloads"
         if (folder.contains("samba") || folder.contains("pagode")) return "Samba e Pagode"
@@ -1419,7 +1419,7 @@ class MainActivity : Activity() {
     }
 
     private fun belongsToAllMusic(track: Track): Boolean =
-        track.folder != "WhatsApp" && track.folder != "Músicas editadas"
+        track.folder != "Áudios do WhatsApp" && track.folder != "Músicas editadas"
 
     private fun renderLibraryFilters() {
         if (!::libraryBar.isInitialized) return
@@ -1622,11 +1622,11 @@ class MainActivity : Activity() {
         if (!::folderBar.isInitialized) return
         folderBar.removeAllViews()
         val names = tracks.map { it.folder }.distinct()
-            .filterNot { it == "Áudios transferidos" || it == "WhatsApp" || it == "Músicas editadas" }
+            .filterNot { it == "Áudios transferidos" || it == "Áudios do WhatsApp" || it == "Músicas editadas" }
             .sortedBy { it.lowercase() }
         val options = listOf("Todas as músicas") +
             (if (tracks.any { it.folder == "Áudios transferidos" }) listOf("Áudios transferidos") else emptyList()) +
-            names + (if (tracks.any { it.folder == "WhatsApp" }) listOf("WhatsApp") else emptyList()) +
+            names + listOf("Áudios do WhatsApp") +
             (if (tracks.any { it.folder == "Músicas editadas" }) listOf("Músicas editadas") else emptyList())
         options.forEach { name ->
             val count = if (name == "Todas as músicas") tracks.count { belongsToAllMusic(it) } else tracks.count { it.folder == name }
