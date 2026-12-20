@@ -107,18 +107,16 @@ class MainActivity : Activity() {
             letterSpacing = 0.08f
             setTextColor(0xFFCE55FF.toInt())
         }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        brandHeader.addView(TextView(this).apply {
-            text = "S"
-            textSize = 27f
-            gravity = Gravity.CENTER
-            typeface = android.graphics.Typeface.DEFAULT_BOLD
-            setTextColor(0xFFDADAE5.toInt())
-            background = android.graphics.drawable.GradientDrawable().apply {
-                shape = android.graphics.drawable.GradientDrawable.OVAL
-                setColor(0xFF17171F.toInt())
-                setStroke(dp(2), 0xFF45D483.toInt())
-            }
-        }, LinearLayout.LayoutParams(dp(40), dp(40)))
+        val sierLogoBytes = android.util.Base64.decode(
+            assets.open("sier_corp_logo.webp.b64").bufferedReader().use { it.readText() },
+            android.util.Base64.DEFAULT
+        )
+        brandHeader.addView(ImageView(this).apply {
+            setImageBitmap(BitmapFactory.decodeByteArray(sierLogoBytes, 0, sierLogoBytes.size))
+            contentDescription = "SIER CORP"
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            adjustViewBounds = true
+        }, LinearLayout.LayoutParams(dp(64), dp(52)))
         val header = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
