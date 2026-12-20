@@ -75,14 +75,30 @@ class PlayerActivity : Activity() {
             setPadding(0, 8, 0, 30)
         }
         root.addView(artistView)
+        val modeControls = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+        }
+        listOf("↻¹" to "1×", "∞" to "EVER", "↻" to "ALL", "▶" to "ALEATÓRIO").forEach { (symbol, mode) ->
+            modeControls.addView(control(symbol) {
+                if (mode == "ALEATÓRIO") sendRandomPlayback() else sendModeAction(mode)
+            }, LinearLayout.LayoutParams(0, dp(48), 1f).apply {
+                marginStart = dp(3)
+                marginEnd = dp(3)
+            })
+        }
+        root.addView(modeControls)
+
         val controls = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
         }
-        controls.addView(control("⏮") { sendPlaybackAction(PlaybackService.ACTION_PREVIOUS) })
-        controls.addView(control("▶ / ⏸") { sendPlaybackAction(PlaybackService.ACTION_TOGGLE) })
-        controls.addView(control("⏭") { sendPlaybackAction(PlaybackService.ACTION_NEXT) })
-        controls.addView(control("▶ Aleatório") { sendRandomPlayback() })
+        controls.addView(control("⏮") { sendPlaybackAction(PlaybackService.ACTION_PREVIOUS) },
+            LinearLayout.LayoutParams(0, dp(54), 1f))
+        controls.addView(control("▶ / ⏸") { sendPlaybackAction(PlaybackService.ACTION_TOGGLE) },
+            LinearLayout.LayoutParams(0, dp(54), 1f))
+        controls.addView(control("⏭") { sendPlaybackAction(PlaybackService.ACTION_NEXT) },
+            LinearLayout.LayoutParams(0, dp(54), 1f))
         root.addView(controls)
         root.addView(control("Fechar") { finish() }, LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT
@@ -141,6 +157,15 @@ class PlayerActivity : Activity() {
             intArrayOf(0xFF673AB7.toInt(), 0xFF9C4DCC.toInt(), 0xFFCE8BFF.toInt())
         ).apply { cornerRadius = 28f }
         setOnClickListener { action() }
+    }
+
+    private fun dp(value: Int): Int = (resources.displayMetrics.density * value).toInt()
+
+    private fun sendModeAction(mode: String) {
+        val intent = Intent(this, PlaybackService::class.java)
+            .setAction(PlaybackService.ACTION_SET_MODE)
+            .putExtra(PlaybackService.EXTRA_MODE, mode)
+        if (Build.VERSION.SDK_INT >= 26) startForegroundService(intent) else startService(intent)
     }
 
     private fun sendRandomPlayback() {
