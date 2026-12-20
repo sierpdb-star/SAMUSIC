@@ -1318,7 +1318,10 @@ class MainActivity : Activity() {
                 val artist = cursor.getString(artistColumn)?.takeIf { it.isNotBlank() } ?: "Artista desconhecido"
                 val path = cursor.getString(pathColumn).orEmpty()
                 val folder = canonicalFolderName(path.takeIf { it.isNotBlank() } ?: "Pasta desconhecida")
-                val rawGenres = genresByTrack[id]?.toSet().orEmpty()\n                val foundGenres = rawGenres.map { canonicalGenre(it) }.toSet().ifEmpty {\n                    inferredGenre(title, artist, folder)?.let { setOf(it) } ?: emptySet()\n                }
+                val rawGenres = genresByTrack[id]?.toSet().orEmpty()
+                val inferred = inferredGenre(title, artist, folder)
+                val foundGenres = inferred?.let { setOf(it) }
+                    ?: rawGenres.map { canonicalGenre(it) }.toSet()
                 val album = cursor.getString(albumColumn)?.takeIf { it.isNotBlank() } ?: "Álbum desconhecido"
                 tracks.add(Track(id, title, artist, foundGenres, folder, ContentUris.withAppendedId(collection, id), album))
             }
@@ -1594,7 +1597,9 @@ class MainActivity : Activity() {
     }
 
     private fun showArtistPicker() {
-        val artists = tracks.filter { selectedGenre == "Todos" || selectedGenre in it.genres }\n            .map { it.artist.split(Regex("(?i)\\b(feat|ft|participacao|part)\\b")).first().trim() }\n            .filter { it.isNotBlank() }.distinctBy { normalizeMusicText(it) }.sorted()
+        val artists = tracks.filter { selectedGenre == "Todos" || selectedGenre in it.genres }
+            .map { it.artist.split(Regex("(?i)\\b(feat|ft|participacao|part)\\b")).first().trim() }
+            .filter { it.isNotBlank() }.distinctBy { normalizeMusicText(it) }.sorted()
         if (artists.isEmpty()) return
         showNeonChoiceDialog("Escolher artista", listOf("Todos") + artists, selectedArtist) {
             selectedArtist = it
