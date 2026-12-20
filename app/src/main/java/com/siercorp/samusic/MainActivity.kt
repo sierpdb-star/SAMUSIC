@@ -1619,7 +1619,7 @@ class MainActivity : Activity() {
                     val selected = tracks.filter { track ->
                         val query = searchInput.text.toString().trim()
                         (query.isBlank() || track.title.contains(query, true) || track.artist.contains(query, true)) &&
-                            (if (selectedFolder == "Todas as músicas") belongsToAllMusic(track) else track.folder == selectedFolder) &&
+                            belongsToAllMusic(track) && (selectedFolder == "Todas as músicas" || effectiveFolder(track) == selectedFolder || track.folder == selectedFolder) &&
                             (selectedGenre == "Todos" || (selectedGenre == "Sem gênero" && track.genres.isEmpty()) || selectedGenre in track.genres)
                     }.map { it.uri.toString() }
                     if (selected.isEmpty()) {
@@ -1665,8 +1665,7 @@ class MainActivity : Activity() {
     }
 
     private fun showArtistPicker() {
-        val artists = tracks.filter {
-            when (selectedGenre) {
+        val artists = tracks.filter { belongsToAllMusic(it) && when (selectedGenre) {
                 "Sem gênero" -> it.genres.isEmpty()
                 "Todos" -> true
                 else -> selectedGenre in it.genres
@@ -1682,7 +1681,7 @@ class MainActivity : Activity() {
     }
 
     private fun showAlbumPicker() {
-        val albums = tracks.map { it.album }.distinct().sorted()
+        val albums = tracks.filter { belongsToAllMusic(it) }.map { it.album }.distinct().sorted()
         if (albums.isEmpty()) return
         showNeonChoiceDialog("Escolher álbum", listOf("Todos") + albums, selectedAlbum) {
             selectedAlbum = it
@@ -1774,7 +1773,17 @@ class MainActivity : Activity() {
     private fun folderActions(name:String,custom:Boolean){
         val options=if(custom)arrayOf("Abrir","Renomear","Excluir")else arrayOf("Abrir")
         AlertDialog.Builder(this).setTitle(name).setItems(options){_,which->
-            if(which==0){selectedFolder=name;renderFolderFilters();renderTracks()}
+            if(which==0){
+                selectedFolder=name
+                selectedGenre="Todos"
+                selectedArtist="Todos"
+                selectedAlbum="Todos"
+                selectedPlaylist=""
+                libraryMode="Todas as músicas"
+                renderFolderFilters()
+                renderGenreFilters()
+                renderTracks()
+            }
             if(custom&&which==1){
                 val input=neonInput("Novo nome").apply{setText(name)}
                 AlertDialog.Builder(this).setTitle("Renomear pasta").setView(input).setNegativeButton("Cancelar",null).setPositiveButton("Salvar"){_,_->
@@ -1833,7 +1842,17 @@ class MainActivity : Activity() {
         val names = listOf("Áudios transferidos") + rawNames.filter { it != "Áudios transferidos" && it != "Todas as músicas" }.sorted()
         (names.take(1) + listOf("Todas as músicas") + names.drop(1)).forEach{name->
             val count=if(name=="Todas as músicas")tracks.count{belongsToAllMusic(it)}else tracks.count{effectiveFolder(it)==name||it.folder==name}
-            val chip=makeFilterChip("$name ($count)",selectedFolder==name){selectedFolder=name;renderFolderFilters();renderTracks()}
+            val chip=makeFilterChip("$name ($count)",selectedFolder==name){
+                selectedFolder=name
+                selectedGenre="Todos"
+                selectedArtist="Todos"
+                selectedAlbum="Todos"
+                selectedPlaylist=""
+                libraryMode="Todas as músicas"
+                renderFolderFilters()
+                renderGenreFilters()
+                renderTracks()
+            }
             chip.setOnLongClickListener{folderActions(name,name in customFolders());true}
             folderBar.addView(chip,filterParams())
         }
@@ -1842,13 +1861,14 @@ class MainActivity : Activity() {
     private fun renderGenreFilters() {
         if (!::genreBar.isInitialized) return
         genreBar.removeAllViews()
-        val names = (tracks.flatMap { it.genres } + prefs.getStringSet("custom_genres", emptySet()).orEmpty()).distinct().sortedBy { it.lowercase() }
-        val options = listOf("Todos") + names + if (tracks.any { it.genres.isEmpty() }) listOf("Sem gênero") else emptyList()
+        val musicTracks = tracks.filter { belongsToAllMusic(it) }
+        val names = (musicTracks.flatMap { it.genres } + prefs.getStringSet("custom_genres", emptySet()).orEmpty()).distinct().sortedBy { it.lowercase() }
+        val options = listOf("Todos") + names + if (musicTracks.any { it.genres.isEmpty() }) listOf("Sem gênero") else emptyList()
         options.forEach { name ->
             val count = when (name) {
-                "Todos" -> tracks.size
-                "Sem gênero" -> tracks.count { it.genres.isEmpty() }
-                else -> tracks.count { name in it.genres }
+                "Todos" -> musicTracks.size
+                "Sem gênero" -> musicTracks.count { it.genres.isEmpty() }
+                else -> musicTracks.count { name in it.genres }
             }
             genreBar.addView(makeFilterChip("$name ($count)", selectedGenre == name) {
                 selectedGenre = name
