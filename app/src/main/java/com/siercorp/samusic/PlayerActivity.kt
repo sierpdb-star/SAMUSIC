@@ -80,8 +80,9 @@ class PlayerActivity : Activity() {
             gravity = Gravity.CENTER
         }
         controls.addView(control("⏮") { sendPlaybackAction(PlaybackService.ACTION_PREVIOUS) })
-        controls.addView(control("⏸ / ▶") { sendPlaybackAction(PlaybackService.ACTION_TOGGLE) })
+        controls.addView(control("▶ / ⏸") { sendPlaybackAction(PlaybackService.ACTION_TOGGLE) })
         controls.addView(control("⏭") { sendPlaybackAction(PlaybackService.ACTION_NEXT) })
+        controls.addView(control("▶ Aleatório") { sendRandomPlayback() })
         root.addView(controls)
         root.addView(control("Fechar") { finish() }, LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT
@@ -113,21 +114,21 @@ class PlayerActivity : Activity() {
         art.scaleType = ImageView.ScaleType.CENTER_CROP
         art.setImageResource(R.drawable.samusic_launcher)
         if (uri.isBlank()) return
+        var retriever: MediaMetadataRetriever? = null
         try {
-            val retriever = MediaMetadataRetriever()
+            retriever = MediaMetadataRetriever()
             retriever.setDataSource(this, Uri.parse(uri))
             val bytes = retriever.embeddedPicture
-            retriever.release()
-            if (bytes != null) {
-                val bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
-                if (bitmap != null) {
-                    art.scaleType = ImageView.ScaleType.FIT_CENTER
-                    art.setImageBitmap(bitmap)
-                }
+            val bitmap = bytes?.let { BitmapFactory.decodeByteArray(it, 0, it.size) }
+            if (bitmap != null) {
+                art.scaleType = ImageView.ScaleType.FIT_CENTER
+                art.setImageBitmap(bitmap)
             }
         } catch (_: Exception) {
             art.scaleType = ImageView.ScaleType.CENTER_CROP
             art.setImageResource(R.drawable.samusic_launcher)
+        } finally {
+            try { retriever?.release() } catch (_: Exception) { }
         }
     }
 
@@ -140,6 +141,13 @@ class PlayerActivity : Activity() {
             intArrayOf(0xFF673AB7.toInt(), 0xFF9C4DCC.toInt(), 0xFFCE8BFF.toInt())
         ).apply { cornerRadius = 28f }
         setOnClickListener { action() }
+    }
+
+    private fun sendRandomPlayback() {
+        val intent = Intent(this, PlaybackService::class.java).apply {
+            action = PlaybackService.ACTION_RANDOM
+        }
+        if (Build.VERSION.SDK_INT >= 26) startForegroundService(intent) else startService(intent)
     }
 
     private fun sendPlaybackAction(action: String) {
