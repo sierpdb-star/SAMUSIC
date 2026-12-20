@@ -684,20 +684,15 @@ class MainActivity : Activity() {
             setBackgroundColor(0xFF000000.toInt())
         }
         content.addView(TextView(this).apply {
-            text = "Como deseja importar seu áudio?"
+            text = "Escolha de onde trazer suas músicas"
             textSize = 15f
             gravity = Gravity.CENTER
             setTextColor(0xFFFFFFFF.toInt())
             setPadding(0, dp(4), 0, dp(14))
         })
-        content.addView(neonAction("Extrair de arquivos") { chooseAudioFiles() },
-            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(10) })
-        content.addView(neonAction("Pesquisar e baixar músicas autorizadas") { showLicensedMusicSearch() },
-            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(10) })
-        content.addView(neonAction("Histórico de downloads") { showDownloadHistory() },
-            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(10) })
-        content.addView(neonAction("Converter do YouTube") { showYoutubeImportDialog() },
-            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        content.addView(neonAction("Importar de arquivos") { chooseAudioFiles() }, providerButtonParams())
+        content.addView(neonAction("Pesquisar músicas") { showMusicProvidersSearch() }, providerButtonParams())
+        content.addView(neonAction("Histórico de downloads") { showDownloadHistory() }, providerButtonParams())
         AlertDialog.Builder(this).setTitle("Importar áudio").setView(content)
             .setNegativeButton("Fechar", null).show().apply {
                 window?.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(0xFF000000.toInt()))
@@ -705,55 +700,62 @@ class MainActivity : Activity() {
             }
     }
 
-
-    private data class LicensedAudio(
-        val title: String, val creator: String, val license: String,
-        val licenseUrl: String, val audioUrl: String, val landingUrl: String,
-        val fileType: String
-    )
-
-    private fun showLicensedMusicSearch() {
+    private fun showMusicProvidersSearch() {
         val content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(16), dp(8), dp(16), dp(8))
             setBackgroundColor(0xFF000000.toInt())
         }
-        val query = neonInput("Nome da música, artista ou gênero")
-        content.addView(TextView(this).apply {
-            text = "Catálogo de músicas com licenças que permitem uso comercial. Confira a licença antes de usar ou compartilhar."
-            textSize = 12f
-            setTextColor(0xFFD8C5E8.toInt())
-            setPadding(0, 0, 0, dp(10))
-        })
-        content.addView(query, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(10) })
-        content.addView(neonAction("Pesquisar músicas") {
+        val query = neonInput("Nome da música, artista ou álbum")
+        content.addView(query, providerButtonParams())
+        content.addView(neonAction("Audius") {
+            openMusicProviderSearch("https://audius.co/search/tracks?query=", query.text.toString())
+        }, providerButtonParams())
+        content.addView(neonAction("Jamendo") {
+            openMusicProviderSearch("https://www.jamendo.com/search?q=", query.text.toString())
+        }, providerButtonParams())
+        content.addView(neonAction("SoundCloud") {
+            openMusicProviderSearch("https://soundcloud.com/search/sounds?q=", query.text.toString())
+        }, providerButtonParams())
+        content.addView(neonAction("Catálogo de músicas licenciadas") {
             val term = query.text.toString().trim()
-            if (term.isBlank()) query.error = "Digite o nome da música ou artista"
+            if (term.isBlank()) query.error = "Digite uma música ou artista"
             else searchLicensedAudio(term)
-        }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-        content.addView(neonAction("Pesquisar também no YouTube") {
-            val term = query.text.toString().trim()
-            if (term.isBlank()) query.error = "Digite o nome da música ou artista"
-            else {
-                val searchUrl = "https://www.youtube.com/results?search_query=" +
-                    java.net.URLEncoder.encode(term, "UTF-8")
-                startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(searchUrl)))
-            }
-        }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-            topMargin = dp(8)
-        })
+        }, providerButtonParams())
         content.addView(TextView(this).apply {
-            text = "O YouTube abre a pesquisa para ouvir e localizar o titular. O SAMUSIC só baixa o áudio quando existe um arquivo direto disponibilizado com autorização; não extrai MP3 de vídeos."
+            text = "As plataformas abrem para pesquisar e ouvir. O download só fica disponível quando a própria fonte oferece o arquivo e autoriza seu uso."
             textSize = 11f
             setTextColor(0xFFBFA8CC.toInt())
-            setPadding(0, dp(8), 0, 0)
+            setPadding(0, dp(4), 0, 0)
         })
-        AlertDialog.Builder(this).setTitle("Músicas autorizadas").setView(content)
+        AlertDialog.Builder(this).setTitle("Pesquisar músicas").setView(content)
             .setNegativeButton("Fechar", null).show().apply {
                 window?.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(0xFF000000.toInt()))
                 getButton(AlertDialog.BUTTON_NEGATIVE)?.setTextColor(0xFFCE55FF.toInt())
             }
     }
+
+    private fun providerButtonParams() = LinearLayout.LayoutParams(
+        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+    ).apply { bottomMargin = dp(9) }
+
+    private fun openMusicProviderSearch(baseUrl: String, rawTerm: String) {
+        val term = rawTerm.trim()
+        if (term.isBlank()) {
+            Toast.makeText(this, "Digite o nome da música ou artista.", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val target = baseUrl + URLEncoder.encode(term, "UTF-8")
+        startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(target)))
+    }
+
+    private data class LicensedAudio    private data class LicensedAudio(
+        val title: String, val creator: String, val license: String,
+        val licenseUrl: String, val audioUrl: String, val landingUrl: String,
+        val fileType: String
+    )
+
+    private fun showLicensedMusicSearch() = showMusicProvidersSearch()
 
     private fun searchLicensedAudio(term: String) {
         Toast.makeText(this, "Pesquisando no serviço SAMUSIC...", Toast.LENGTH_SHORT).show()
