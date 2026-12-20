@@ -252,3 +252,5 @@ class PlaybackService : Service() {
 
     override fun onBind(intent: Intent?): IBinder? = null
 }
+
+// Build trigger: validate updated SAMUSIC player controls.
