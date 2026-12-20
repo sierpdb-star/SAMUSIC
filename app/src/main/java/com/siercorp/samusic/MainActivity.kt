@@ -731,6 +731,23 @@ class MainActivity : Activity() {
             if (term.isBlank()) query.error = "Digite o nome da música ou artista"
             else searchLicensedAudio(term)
         }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        content.addView(neonAction("Pesquisar também no YouTube") {
+            val term = query.text.toString().trim()
+            if (term.isBlank()) query.error = "Digite o nome da música ou artista"
+            else {
+                val searchUrl = "https://www.youtube.com/results?search_query=" +
+                    java.net.URLEncoder.encode(term, "UTF-8")
+                startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(searchUrl)))
+            }
+        }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+            topMargin = dp(8)
+        })
+        content.addView(TextView(this).apply {
+            text = "O YouTube abre a pesquisa para ouvir e localizar o titular. O SAMUSIC só baixa o áudio quando existe um arquivo direto disponibilizado com autorização; não extrai MP3 de vídeos."
+            textSize = 11f
+            setTextColor(0xFFBFA8CC.toInt())
+            setPadding(0, dp(8), 0, 0)
+        })
         AlertDialog.Builder(this).setTitle("Músicas autorizadas").setView(content)
             .setNegativeButton("Fechar", null).show().apply {
                 window?.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(0xFF000000.toInt()))
