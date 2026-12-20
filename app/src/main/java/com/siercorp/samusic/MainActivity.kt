@@ -108,12 +108,7 @@ class MainActivity : Activity() {
             letterSpacing = 0.08f
             setTextColor(0xFFCE55FF.toInt())
         }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        brandHeader.addView(ImageView(this).apply {
-            setImageResource(android.R.drawable.ic_menu_gallery)
-            contentDescription = "SIER CORP"
-            scaleType = ImageView.ScaleType.FIT_CENTER
-        }, LinearLayout.LayoutParams(dp(40), dp(40)))
-        /*brandHeader.addView(TextView(this).apply {
+        brandHeader.addView(TextView(this).apply {
             text = "S"
             textSize = 27f
             gravity = Gravity.CENTER
@@ -124,7 +119,7 @@ class MainActivity : Activity() {
                 setColor(0xFF17171F.toInt())
                 setStroke(dp(2), 0xFF45D483.toInt())
             }
-        }, LinearLayout.LayoutParams(dp(40), dp(40)))*/
+        }, LinearLayout.LayoutParams(dp(40), dp(40)))
         val header = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -1932,7 +1927,8 @@ class MainActivity : Activity() {
                 else -> selectedGenre in track.genres
             }
             val matchesArtist = selectedArtist == "Todos" || track.artist.contains(selectedArtist, ignoreCase = true)
-            inLibraryMode && matchesGenre && matchesArtist && (librarySubMode == "Todas" || when (librarySubMode) {
+            val matchesAlbum = selectedAlbum == "Todos" || track.album.equals(selectedAlbum, ignoreCase = true)
+            inLibraryMode && matchesGenre && matchesArtist && matchesAlbum && (librarySubMode == "Todas" || when (librarySubMode) {
                 "Favoritos" -> track.uri.toString() in favorites
                 "Mais tocadas" -> track.uri.toString() in historyUris
                 else -> true
