@@ -16,6 +16,7 @@ import android.os.Build
 import android.os.IBinder
 
 class PlaybackService : Service() {
+    // Playback mode constants are shared with MainActivity.
     companion object {
         const val ACTION_PLAY = "com.siercorp.samusic.PLAY"
         const val ACTION_TOGGLE = "com.siercorp.samusic.TOGGLE"
