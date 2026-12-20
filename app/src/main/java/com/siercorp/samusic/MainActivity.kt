@@ -902,32 +902,80 @@ class MainActivity : Activity() {
     }
 
     private fun createPlaylist() {
-        val nameInput = EditText(this).apply { hint = "Nome da playlist" }
-        AlertDialog.Builder(this).setTitle("Nova playlist")
-            .setView(nameInput)
+        val nameInput = EditText(this).apply {
+            hint = "Nome da playlist"
+            setSingleLine(true)
+            textSize = 16f
+            setTextColor(0xFFFFFFFF.toInt())
+            setHintTextColor(0xFFB99ACD.toInt())
+            setPadding(dp(14), dp(13), dp(14), dp(13))
+            background = neonCard()
+        }
+        val content = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(18), dp(14), dp(18), dp(8))
+            setBackgroundColor(0xFF15101D.toInt())
+            addView(TextView(this@MainActivity).apply {
+                text = "NOME DA PLAYLIST"
+                textSize = 11f
+                letterSpacing = 0.08f
+                setTextColor(0xFFCE55FF.toInt())
+                setPadding(0, 0, 0, dp(8))
+            })
+            addView(nameInput, LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            ))
+            addView(TextView(this@MainActivity).apply {
+                text = "As músicas exibidas na biblioteca serão adicionadas."
+                textSize = 12f
+                setTextColor(0xFFBFA9D0.toInt())
+                setPadding(dp(2), dp(10), dp(2), 0)
+            })
+        }
+        val dialog = AlertDialog.Builder(this)
+            .setTitle("＋ Criar playlist")
+            .setView(content)
             .setNegativeButton("Cancelar", null)
-            .setPositiveButton("Criar") { _, _ ->
-                val name = nameInput.text.toString().trim()
-                if (name.isBlank()) return@setPositiveButton
-                val selected = tracks.filter { track ->
-                    val query = searchInput.text.toString().trim()
-                    (query.isBlank() || track.title.contains(query, true) || track.artist.contains(query, true)) &&
-                        (selectedFolder == "Todas" || track.folder == selectedFolder) &&
-                        (selectedGenre == "Todos" || (selectedGenre == "Sem gênero" && track.genres.isEmpty()) || selectedGenre in track.genres)
-                }.map { it.uri.toString() }
-                if (selected.isEmpty()) {
-                    Toast.makeText(this, "Não há músicas para adicionar.", Toast.LENGTH_SHORT).show()
-                    return@setPositiveButton
+            .setPositiveButton("Criar", null)
+            .create()
+        dialog.setOnShowListener {
+            dialog.window?.setBackgroundDrawable(neonCard())
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE)?.apply {
+                setTextColor(0xFFCE55FF.toInt())
+                setOnClickListener {
+                    val name = nameInput.text.toString().trim()
+                    if (name.isBlank()) {
+                        nameInput.error = "Digite um nome para a playlist"
+                        return@setOnClickListener
+                    }
+                    val selected = tracks.filter { track ->
+                        val query = searchInput.text.toString().trim()
+                        (query.isBlank() || track.title.contains(query, true) || track.artist.contains(query, true)) &&
+                            (selectedFolder == "Todas" || track.folder == selectedFolder) &&
+                            (selectedGenre == "Todos" || (selectedGenre == "Sem gênero" && track.genres.isEmpty()) || selectedGenre in track.genres)
+                    }.map { it.uri.toString() }
+                    if (selected.isEmpty()) {
+                        Toast.makeText(this@MainActivity, "Não há músicas para adicionar.", Toast.LENGTH_SHORT).show()
+                        return@setOnClickListener
+                    }
+                    val playlists = loadPlaylists()
+                    if (playlists.containsKey(name)) {
+                        nameInput.error = "Já existe uma playlist com esse nome"
+                        return@setOnClickListener
+                    }
+                    playlists[name] = selected
+                    savePlaylists(playlists)
+                    libraryMode = "Playlists"
+                    selectedPlaylist = name
+                    renderLibraryFilters()
+                    renderTracks()
+                    Toast.makeText(this@MainActivity, "Playlist criada com ${selected.size} música(s).", Toast.LENGTH_SHORT).show()
+                    dialog.dismiss()
                 }
-                val playlists = loadPlaylists()
-                playlists[name] = selected
-                savePlaylists(playlists)
-                libraryMode = "Playlists"
-                selectedPlaylist = name
-                renderLibraryFilters()
-                renderTracks()
-                Toast.makeText(this, "Playlist criada com ${selected.size} música(s).", Toast.LENGTH_SHORT).show()
-            }.show()
+            }
+            dialog.getButton(AlertDialog.BUTTON_NEGATIVE)?.setTextColor(0xFFCEB9DF.toInt())
+        }
+        dialog.show()
     }
 
     private fun loadPlaylists(): MutableMap<String, List<String>> {
