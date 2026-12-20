@@ -2014,9 +2014,6 @@ class MainActivity : Activity() {
                         }.show().apply{window?.setBackgroundDrawable(neonCard())}
                 }
             },LinearLayout.LayoutParams(dp(30),dp(56)))
-            row.addView(trashAction("Excluir ${track.title}") {
-                confirmTrashTracks(track.title, listOf(track.uri))
-            }, LinearLayout.LayoutParams(dp(38), dp(56)))
             list.addView(row, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(8) })
         }
     }
