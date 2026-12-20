@@ -1023,9 +1023,11 @@ class MainActivity : Activity() {
         val content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(14), dp(8), dp(14), dp(8))
+            setBackgroundColor(0xFF000000.toInt())
         }
         val scroll = ScrollView(this).apply {
             isFillViewport = false
+            setBackgroundColor(0xFF000000.toInt())
             addView(content)
         }
         options.forEach { option ->
@@ -1059,6 +1061,9 @@ class MainActivity : Activity() {
             .create()
         for (i in 0 until content.childCount) content.getChildAt(i).tag = dialog
         dialog.show()
+        dialog.window?.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(0xFF000000.toInt()))
+        dialog.window?.setDimAmount(0.65f)
+        dialog.getButton(AlertDialog.BUTTON_NEGATIVE)?.setTextColor(0xFFCE55FF.toInt())
     }
 
     private fun showPlaylistPicker() {
