@@ -98,6 +98,8 @@ class MainActivity : Activity() {
     private var pendingTransfer: Triple<Uri, String, String>? = null
     private val requestCodeSaveAudio = 512
     private val requestCodeTrash = 513
+    private val requestCodeVideoFolder = 515
+    private var pendingVideoUri: Uri? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -205,7 +207,7 @@ class MainActivity : Activity() {
         importRow.addView(makeControl("＋ Gênero") { createGenreFolder() }, actionButtonParams)
         importRow.addView(makeControl("＋ Criar playlist") { createPlaylist() }, actionButtonParams)
         importRow.addView(makeControl("＋ Importar música") { showImportOptions() }, actionButtonParams)
-        importRow.addView(makeControl("🎬 Vídeo → MP3") { chooseVideoForMp3() }, actionButtonParams)
+        importRow.addView(makeControl("Vídeo para MP3") { chooseVideoForMp3() }, actionButtonParams)
 
         searchInput = EditText(this).apply {
             hint = "Pesquisar nas músicas do aparelho"
@@ -799,16 +801,56 @@ class MainActivity : Activity() {
     ).apply { marginEnd = 5 }
 
     private fun chooseVideoForMp3() {
-        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
-            addCategory(Intent.CATEGORY_OPENABLE)
-            type = "video/*"
-        }
+        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply { addCategory(Intent.CATEGORY_OPENABLE); type = "video/*" }
         startActivityForResult(intent, requestCodeVideoToMp3)
     }
 
-    private fun convertVideoToMp3(videoUri: Uri) {
-        val title = queryDisplayName(videoUri).substringBeforeLast('.').trim()
-            .ifBlank { "SAMUSIC_" + System.currentTimeMillis() }
+    private fun showVideoMp3Details(videoUri: Uri) {
+        pendingVideoUri = videoUri
+        val name = neonInput("Nome do arquivo MP3").apply { setText(prefs.getString("video_mp3_name", queryDisplayName(videoUri).substringBeforeLast('.')) ?: "") }
+        val singer = neonInput("Cantor / intérprete").apply { setText(prefs.getString("video_mp3_singer", "") ?: "") }
+        val band = neonInput("Banda").apply { setText(prefs.getString("video_mp3_band", "") ?: "") }
+        val genre = neonInput("Gênero").apply { setText(prefs.getString("video_mp3_genre", "") ?: "") }
+        val composer = neonInput("Compositor").apply { setText(prefs.getString("video_mp3_composer", "") ?: "") }
+        val year = neonInput("Ano de criação / lançamento").apply { setText(prefs.getString("video_mp3_year", "") ?: "") }
+        val folderLabel = TextView(this).apply {
+            text = "Pasta: " + (prefs.getString("video_mp3_folder_name", "Música/SAMUSIC") ?: "Música/SAMUSIC")
+            textSize = 13f; setTextColor(0xFFCE8BFF.toInt()); setPadding(dp(12), dp(10), dp(12), dp(10)); background = neonCard()
+        }
+        val chooseFolder = neonAction("Escolher pasta de destino") {
+            listOf("name" to name.text.toString(), "singer" to singer.text.toString(), "band" to band.text.toString(),
+                "genre" to genre.text.toString(), "composer" to composer.text.toString(), "year" to year.text.toString())
+                .forEach { prefs.edit().putString("video_mp3_" + it.first, it.second).apply() }
+            startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT_TREE), requestCodeVideoFolder)
+        }
+        val form = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL; setPadding(dp(14), dp(8), dp(14), dp(8)); setBackgroundColor(0xFF000000.toInt())
+            listOf<android.view.View>(name, singer, band, genre, composer, year, folderLabel, chooseFolder).forEach {
+                addView(it, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(8) })
+            }
+        }
+        val dialog = AlertDialog.Builder(this).setTitle("Converter vídeo para MP3")
+            .setView(ScrollView(this).apply { setBackgroundColor(0xFF000000.toInt()); addView(form) })
+            .setNegativeButton("Cancelar", null).setPositiveButton("Converter", null).create()
+        dialog.setOnShowListener {
+            dialog.window?.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(0xFF000000.toInt()))
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE)?.setTextColor(0xFFCE55FF.toInt())
+            dialog.getButton(AlertDialog.BUTTON_NEGATIVE)?.setTextColor(0xFFCE55FF.toInt())
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE)?.setOnClickListener {
+                val fileName = name.text.toString().trim()
+                if (fileName.isBlank()) { name.error = "Informe o nome do MP3"; return@setOnClickListener }
+                val metadata = JSONObject().apply {
+                    put("singer", singer.text.toString().trim()); put("band", band.text.toString().trim())
+                    put("genre", genre.text.toString().trim()); put("composer", composer.text.toString().trim())
+                    put("year", year.text.toString().trim())
+                }
+                dialog.dismiss(); convertVideoToMp3(videoUri, fileName, metadata)
+            }
+        }
+        dialog.show()
+    }
+
+    private fun convertVideoToMp3(videoUri: Uri, title: String, metadata: JSONObject) {
         Toast.makeText(this, "Convertendo vídeo para MP3…", Toast.LENGTH_LONG).show()
         CoroutineScope(Dispatchers.IO).launch {
             val stamp = System.currentTimeMillis()
@@ -820,45 +862,49 @@ class MainActivity : Activity() {
                     input.outputStream().use { target -> source.copyTo(target) }
                 }
                 val ffmpeg = FFmpeg.initialize(this@MainActivity)
-                val success = ffmpeg.execute(listOf(
-                    "-y", "-i", input.absolutePath, "-map", "0:a:0", "-vn",
-                    "-codec:a", "libmp3lame", "-b:a", "192k", "-id3v2_version", "3",
-                    output.absolutePath
-                ))
-                if (!success || !output.exists() || output.length() == 0L) {
-                    throw IllegalStateException("O vídeo não contém uma faixa de áudio compatível.")
-                }
+                val success = ffmpeg.execute(listOf("-y", "-i", input.absolutePath, "-map", "0:a:0", "-vn",
+                    "-codec:a", "libmp3lame", "-b:a", "192k", "-id3v2_version", "3", output.absolutePath))
+                if (!success || !output.exists() || output.length() == 0L) throw IllegalStateException("O vídeo não contém uma faixa de áudio compatível.")
                 val savedUri = saveConvertedMp3(output, title)
                 withContext(Dispatchers.Main) {
-                    tracks.add(Track(importedId--, title, "Artista desconhecido", emptySet(),
-                        "SAMUSIC • Convertidos", savedUri, "Áudio extraído", true))
-                    selectedFolder = "SAMUSIC • Convertidos"
-                    renderFolderFilters()
-                    renderGenreFilters()
-                    renderTracks()
+                    val map = metadataMap(); map.put(savedUri.toString(), metadata)
+                    val genres = genreMap(); metadata.optString("genre").takeIf { it.isNotBlank() }?.let { genres.put(savedUri.toString(), it) }
+                    prefs.edit().putString("track_metadata", map.toString()).putString("genre_assignments", genres.toString()).apply()
+                    val artist = metadata.optString("singer").ifBlank { "Artista desconhecido" }
+                    val folder = prefs.getString("video_mp3_folder_name", "SAMUSIC • Convertidos") ?: "SAMUSIC • Convertidos"
+                    tracks.add(Track(importedId--, title, artist, metadata.optString("genre").takeIf { it.isNotBlank() }?.let { setOf(it) } ?: emptySet(),
+                        folder, savedUri, "Áudio extraído", true))
+                    selectedFolder = folder; renderFolderFilters(); renderGenreFilters(); renderTracks()
                     nowPlaying.text = "MP3 criado: " + title
-                    Toast.makeText(this@MainActivity, "MP3 salvo em Música/SAMUSIC.", Toast.LENGTH_LONG).show()
+                    Toast.makeText(this@MainActivity, "MP3 salvo na pasta escolhida.", Toast.LENGTH_LONG).show()
                 }
             } catch (error: Exception) {
-                withContext(Dispatchers.Main) {
-                    Toast.makeText(this@MainActivity, "Falha na conversão: " + (error.message ?: "erro desconhecido"), Toast.LENGTH_LONG).show()
-                }
-            } finally {
-                input.delete()
-                output.delete()
-            }
+                withContext(Dispatchers.Main) { Toast.makeText(this@MainActivity, "Falha na conversão: " + (error.message ?: "erro desconhecido"), Toast.LENGTH_LONG).show() }
+            } finally { input.delete(); output.delete() }
         }
     }
 
     private fun saveConvertedMp3(source: File, title: String): Uri {
-        val safeTitle = title.replace(Regex("[\\\\/:*?<>|]"), "_").ifBlank { "SAMUSIC_audio" }
+        val safeTitle = title.replace(Regex("[\\\\/:*?<>|]"), "_").removeSuffix(".mp3").ifBlank { "SAMUSIC_audio" }
         val fileName = safeTitle + ".mp3"
+        val treeText = prefs.getString("video_mp3_folder_uri", null)
+        if (!treeText.isNullOrBlank()) {
+            val tree = Uri.parse(treeText)
+            val root = android.provider.DocumentsContract.buildDocumentUriUsingTree(tree, android.provider.DocumentsContract.getTreeDocumentId(tree))
+            val created = android.provider.DocumentsContract.createDocument(contentResolver, root, "audio/mpeg", fileName)
+                ?: throw IllegalStateException("Não foi possível criar o MP3 na pasta escolhida.")
+            try {
+                contentResolver.openOutputStream(created, "w").use { target ->
+                    if (target == null) throw IllegalStateException("Não foi possível salvar o MP3.")
+                    source.inputStream().use { it.copyTo(target) }
+                }
+            } catch (error: Exception) { contentResolver.delete(created, null, null); throw error }
+            return created
+        }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             val values = android.content.ContentValues().apply {
-                put(MediaStore.Audio.Media.DISPLAY_NAME, fileName)
-                put(MediaStore.Audio.Media.MIME_TYPE, "audio/mpeg")
-                put(MediaStore.Audio.Media.RELATIVE_PATH, Environment.DIRECTORY_MUSIC + "/SAMUSIC")
-                put(MediaStore.Audio.Media.IS_MUSIC, 1)
+                put(MediaStore.Audio.Media.DISPLAY_NAME, fileName); put(MediaStore.Audio.Media.MIME_TYPE, "audio/mpeg")
+                put(MediaStore.Audio.Media.RELATIVE_PATH, Environment.DIRECTORY_MUSIC + "/SAMUSIC"); put(MediaStore.Audio.Media.IS_MUSIC, 1)
             }
             val uri = contentResolver.insert(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, values)
                 ?: throw IllegalStateException("Não foi possível criar o MP3 na biblioteca.")
@@ -867,16 +913,11 @@ class MainActivity : Activity() {
                     if (target == null) throw IllegalStateException("Não foi possível salvar o MP3.")
                     source.inputStream().use { it.copyTo(target) }
                 }
-            } catch (error: Exception) {
-                contentResolver.delete(uri, null, null)
-                throw error
-            }
+            } catch (error: Exception) { contentResolver.delete(uri, null, null); throw error }
             return uri
         }
         val directory = File(getExternalFilesDir(Environment.DIRECTORY_MUSIC), "SAMUSIC").apply { mkdirs() }
-        val destination = File(directory, fileName)
-        source.copyTo(destination, overwrite = true)
-        return Uri.fromFile(destination)
+        val destination = File(directory, fileName); source.copyTo(destination, overwrite = true); return Uri.fromFile(destination)
     }
 
     private fun makeControl(label: String, action: () -> Unit): Button =
@@ -1459,7 +1500,13 @@ class MainActivity : Activity() {
         } else if (requestCode == requestCodeVideoToMp3) {
             val videoUri = data.data ?: return
             try { contentResolver.takePersistableUriPermission(videoUri, Intent.FLAG_GRANT_READ_URI_PERMISSION) } catch (_: Exception) { }
-            convertVideoToMp3(videoUri)
+            showVideoMp3Details(videoUri)
+        } else if (requestCode == requestCodeVideoFolder) {
+            val tree = data.data ?: return
+            try { contentResolver.takePersistableUriPermission(tree, Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION) } catch (_: Exception) { }
+            val folderName = android.provider.DocumentsContract.getTreeDocumentId(tree).substringAfterLast(":").ifBlank { "Pasta escolhida" }
+            prefs.edit().putString("video_mp3_folder_uri", tree.toString()).putString("video_mp3_folder_name", folderName).apply()
+            pendingVideoUri?.let { showVideoMp3Details(it) }
         } else if (requestCode == requestCodeWhatsApp) {
             val selected = mutableListOf<Uri>()
             data.clipData?.let { clip ->
@@ -1669,7 +1716,7 @@ class MainActivity : Activity() {
 
         val availableGenres = tracks.flatMap { it.genres }.distinct()
         if (selectedGenre != "Todos" && selectedGenre !in availableGenres && selectedGenre != "Sem gênero") selectedGenre = "Todos"
-        if (libraryMode !in listOf("Minhas músicas", "Áudios do WhatsApp", "Playlists", "Faixas", "Favoritos", "Artistas", "Álbuns", "Mais tocadas")) libraryMode = "Minhas músicas"
+        if (libraryMode !in listOf("Minhas músicas", "Áudios do WhatsApp", "Playlists", "Faixas", "Favoritos", "Artistas", "Álbuns", "Mais tocadas", "Últimas tocadas")) libraryMode = "Minhas músicas"
         renderLibraryFilters()
         renderGenreFilters()
         renderTracks()
@@ -1882,7 +1929,7 @@ class MainActivity : Activity() {
         val rows = listOf(
             listOf("Minhas músicas", "Favoritos", "Faixas"),
             listOf("Playlists", "Artistas", "Álbuns"),
-            listOf("Áudios do WhatsApp", "Mais tocadas")
+            listOf("Áudios do WhatsApp", "Mais tocadas", "Últimas tocadas")
         )
         rows.forEachIndexed { index, labels ->
             val row = LinearLayout(this).apply {
@@ -2261,7 +2308,7 @@ class MainActivity : Activity() {
         val history = org.json.JSONArray(prefs.getString("history", "[]") ?: "[]")
         val historyUris = (0 until history.length()).mapNotNull { history.optString(it).takeIf { value -> value.isNotBlank() } }.toSet()
         val playlists = loadPlaylists()
-        val filtered = tracks.filter { track ->
+        val filteredBase = tracks.filter { track ->
             val isRegularMusic = track.isMusic &&
                 track.folder != "Áudios do WhatsApp" &&
                 track.folder != "Músicas editadas" &&
@@ -2273,7 +2320,8 @@ class MainActivity : Activity() {
                 "Playlists" -> selectedPlaylist.isNotBlank() &&
                     track.uri.toString() in (playlists[selectedPlaylist] ?: emptyList())
                 "Favoritos" -> track.uri.toString() in favorites
-                "Mais tocadas" -> track.uri.toString() in historyUris
+                "Mais tocadas" -> true
+                "Últimas tocadas" -> track.uri.toString() in historyUris
                 else -> false
             }
             val matchesGenre = when (selectedGenre) {
@@ -2284,16 +2332,21 @@ class MainActivity : Activity() {
             val matchesArtist = selectedArtist == "Todos" || track.artist.contains(selectedArtist, ignoreCase = true)
             val matchesAlbum = selectedAlbum == "Todos" || track.album.equals(selectedAlbum, ignoreCase = true)
             inLibraryMode &&
-                (libraryMode == "Favoritos" || libraryMode == "Mais tocadas" || matchesGenre) &&
+                (libraryMode == "Favoritos" || libraryMode == "Mais tocadas" || libraryMode == "Últimas tocadas" || matchesGenre) &&
                 (libraryMode != "Artistas" || matchesArtist) &&
                 (libraryMode != "Álbuns" || matchesAlbum) &&
-                (libraryMode == "Favoritos" || libraryMode == "Mais tocadas" || libraryMode == "Artistas" || libraryMode == "Álbuns" || (matchesArtist && matchesAlbum)) && (
+                (libraryMode == "Favoritos" || libraryMode == "Mais tocadas" || libraryMode == "Últimas tocadas" || libraryMode == "Artistas" || libraryMode == "Álbuns" || (matchesArtist && matchesAlbum)) && (
                 query.isBlank() ||
                     track.title.contains(query, ignoreCase = true) ||
                     track.artist.contains(query, ignoreCase = true) ||
                     track.genres.any { it.contains(query, ignoreCase = true) } ||
                     track.folder.contains(query, ignoreCase = true)
                 )
+        }
+        val filtered = when (libraryMode) {
+            "Mais tocadas" -> filteredBase.sortedByDescending { playCounts.optInt(it.uri.toString(), 0) }.filter { playCounts.optInt(it.uri.toString(), 0) > 0 }
+            "Últimas tocadas" -> filteredBase.sortedBy { history.indexOf(it.uri.toString()).let { index -> if (index < 0) Int.MAX_VALUE else index } }
+            else -> filteredBase
         }
         if (filtered.isEmpty()) {
             list.addView(TextView(this).apply {
@@ -2390,6 +2443,8 @@ class MainActivity : Activity() {
 
     private fun play(track: Track) {
         currentTrack = track
+        val counts = JSONObject(prefs.getString("play_counts", "{}") ?: "{}")
+        val uriKey = track.uri.toString(); counts.put(uriKey, counts.optInt(uriKey, 0) + 1)
         val history = org.json.JSONArray(prefs.getString("history", "[]") ?: "[]")
         val ordered = mutableListOf<String>()
         ordered.add(track.uri.toString())
@@ -2397,7 +2452,7 @@ class MainActivity : Activity() {
             val value = history.optString(i)
             if (value.isNotBlank() && value != track.uri.toString()) ordered.add(value)
         }
-        prefs.edit().putString("history", org.json.JSONArray(ordered.take(100)).toString()).apply()
+        prefs.edit().putString("history", org.json.JSONArray(ordered.take(100)).toString()).putString("play_counts", counts.toString()).apply()
         nowPlaying.text = "Tocando: ${track.title} — ${track.artist}"
         updateMiniPlayer(track)
         val queue = visibleTracks.takeIf { it.isNotEmpty() && it.any { item -> item.id == track.id } } ?: tracks
