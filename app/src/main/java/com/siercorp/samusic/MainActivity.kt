@@ -237,7 +237,7 @@ class MainActivity : Activity() {
             visibility = android.view.View.VISIBLE
             setPadding(dp(4), dp(2), dp(4), dp(2))
         }
-        listOf("↻¹" to "1×", "∞" to "EVER", "↻" to "ALL", "▶" to "ALEATÓRIO").forEach { (symbol, mode) ->
+        listOf("↻¹" to "1×", "∞" to "EVER", "↻" to "ALL", "🔀" to "ALEATÓRIO").forEach { (symbol, mode) ->
             val button = TextView(this).apply {
                 text = symbol
                 tag = mode
@@ -245,19 +245,27 @@ class MainActivity : Activity() {
                     "1×" -> "Repetir uma vez"
                     "EVER" -> "Repetir música continuamente"
                     "ALL" -> "Repetir lista"
-                    else -> "Reprodução aleatória"
+                    else -> "Ativar ou desativar reprodução aleatória"
                 }
                 gravity = Gravity.CENTER
-                textSize = 21f
+                textSize = if (mode == "ALEATÓRIO") 24f else 21f
                 setPadding(dp(8), 0, dp(8), 0)
                 setTextColor(0xFFD8C8E8.toInt())
                 setOnClickListener {
-                    playbackMode = mode
-                    prefs.edit().putString("playback_mode", mode).apply()
-                    refreshPlaybackModeButtons()
                     if (mode == "ALEATÓRIO") {
-                        playRandomFromCurrentList()
+                        playbackMode = if (playbackMode == "ALEATÓRIO") "ALL" else "ALEATÓRIO"
+                        prefs.edit().putString("playback_mode", playbackMode).apply()
+                        refreshPlaybackModeButtons()
+                        if (playbackMode == "ALEATÓRIO") {
+                            playRandomFromCurrentList()
+                        } else {
+                            startService(Intent(this@MainActivity, PlaybackService::class.java)
+                                .setAction(PlaybackService.ACTION_SET_MODE).putExtra(PlaybackService.EXTRA_MODE, "ALL"))
+                        }
                     } else {
+                        playbackMode = mode
+                        prefs.edit().putString("playback_mode", mode).apply()
+                        refreshPlaybackModeButtons()
                         startService(Intent(this@MainActivity, PlaybackService::class.java)
                             .setAction(PlaybackService.ACTION_SET_MODE).putExtra(PlaybackService.EXTRA_MODE, mode))
                     }
