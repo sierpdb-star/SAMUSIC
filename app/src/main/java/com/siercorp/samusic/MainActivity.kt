@@ -2305,6 +2305,7 @@ class MainActivity : Activity() {
         list.removeAllViews()
         val query = if (::searchInput.isInitialized) searchInput.text.toString().trim() else ""
         val favorites = prefs.getStringSet("favorites", emptySet()).orEmpty()
+        val playCounts = JSONObject(prefs.getString("play_counts", "{}") ?: "{}")
         val history = org.json.JSONArray(prefs.getString("history", "[]") ?: "[]")
         val historyUris = (0 until history.length()).mapNotNull { history.optString(it).takeIf { value -> value.isNotBlank() } }.toSet()
         val historyOrder = (0 until history.length()).associate { history.optString(it) to it }
