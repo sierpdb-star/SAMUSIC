@@ -237,7 +237,7 @@ class MainActivity : Activity() {
             visibility = android.view.View.VISIBLE
             setPadding(dp(4), dp(2), dp(4), dp(2))
         }
-        listOf("↻¹" to "1×", "∞" to "EVER", "↻" to "ALL", "🔀" to "ALEATÓRIO").forEach { (symbol, mode) ->
+        listOf("↻¹" to "1×", "∞" to "EVER", "↻" to "ALL", "⤮" to "ALEATÓRIO").forEach { (symbol, mode) ->
             val button = TextView(this).apply {
                 text = symbol
                 tag = mode
