@@ -465,9 +465,13 @@ class MainActivity : Activity() {
                 val values = JSONObject()
                 inputs.forEach { (key, input) -> values.put(key, input.text.toString().trim()) }
                 map.put(track.uri.toString(), values)
-                prefs.edit().putString("track_metadata", map.toString()).apply()
+                val genres = genreMap()
+                val genre = values.optString("genre", "").trim()
+                if (genre.isBlank()) genres.remove(track.uri.toString()) else genres.put(track.uri.toString(), genre)
+                prefs.edit().putString("track_metadata", map.toString())
+                    .putString("genre_assignments", genres.toString()).apply()
                 dialog.dismiss()
-                renderTracks()
+                loadTracks()
                 Toast.makeText(this, "Dados da música atualizados.", Toast.LENGTH_SHORT).show()
             }
         }
@@ -478,19 +482,24 @@ class MainActivity : Activity() {
         try {
             val retriever = MediaMetadataRetriever()
             retriever.setDataSource(this, track.uri)
-            val values = JSONObject()
+            val values = trackMetadata(track)
             fun read(key: Int): String = retriever.extractMetadata(key)
                 ?.takeIf { it.isNotBlank() && !it.equals("<unknown>", true) }.orEmpty()
-            values.put("singer", read(MediaMetadataRetriever.METADATA_KEY_ARTIST))
-            values.put("band", read(MediaMetadataRetriever.METADATA_KEY_ALBUMARTIST))
-            values.put("genre", read(MediaMetadataRetriever.METADATA_KEY_GENRE))
-            values.put("composer", read(MediaMetadataRetriever.METADATA_KEY_COMPOSER))
-            values.put("year", read(MediaMetadataRetriever.METADATA_KEY_YEAR))
+            listOf(
+                "singer" to MediaMetadataRetriever.METADATA_KEY_ARTIST,
+                "band" to MediaMetadataRetriever.METADATA_KEY_ALBUMARTIST,
+                "genre" to MediaMetadataRetriever.METADATA_KEY_GENRE,
+                "composer" to MediaMetadataRetriever.METADATA_KEY_COMPOSER,
+                "year" to MediaMetadataRetriever.METADATA_KEY_YEAR
+            ).forEach { (name, key) -> read(key).takeIf { it.isNotBlank() }?.let { values.put(name, it) } }
             retriever.release()
             val map = metadataMap()
             map.put(track.uri.toString(), values)
-            prefs.edit().putString("track_metadata", map.toString()).apply()
-            renderTracks()
+            val genres = genreMap()
+            values.optString("genre").takeIf { it.isNotBlank() }?.let { genres.put(track.uri.toString(), it) }
+            prefs.edit().putString("track_metadata", map.toString())
+                .putString("genre_assignments", genres.toString()).apply()
+            loadTracks()
             Toast.makeText(this, "Informações do arquivo atualizadas. Você pode editá-las nos três pontinhos.", Toast.LENGTH_LONG).show()
         } catch (error: Exception) {
             Toast.makeText(this, "Não foi possível renovar os dados: ${error.message ?: "arquivo indisponível"}", Toast.LENGTH_LONG).show()
