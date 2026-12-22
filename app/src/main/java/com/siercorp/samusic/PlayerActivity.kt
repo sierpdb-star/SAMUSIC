@@ -79,7 +79,7 @@ class PlayerActivity : Activity() {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
         }
-        listOf("↻¹" to "1×", "∞" to "EVER", "↻" to "ALL", "🔀" to "ALEATÓRIO").forEach { (symbol, mode) ->
+        listOf("↻¹" to "1×", "∞" to "EVER", "↻" to "ALL", "⤮" to "ALEATÓRIO").forEach { (symbol, mode) ->
             val modeButton = control(symbol) {
                 if (mode == "ALEATÓRIO") {
                     val prefs = getSharedPreferences("samusic_library", MODE_PRIVATE)
