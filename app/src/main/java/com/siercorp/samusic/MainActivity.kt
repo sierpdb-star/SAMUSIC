@@ -2307,6 +2307,7 @@ class MainActivity : Activity() {
         val favorites = prefs.getStringSet("favorites", emptySet()).orEmpty()
         val history = org.json.JSONArray(prefs.getString("history", "[]") ?: "[]")
         val historyUris = (0 until history.length()).mapNotNull { history.optString(it).takeIf { value -> value.isNotBlank() } }.toSet()
+        val historyOrder = (0 until history.length()).associate { history.optString(it) to it }
         val playlists = loadPlaylists()
         val filteredBase = tracks.filter { track ->
             val isRegularMusic = track.isMusic &&
@@ -2345,7 +2346,7 @@ class MainActivity : Activity() {
         }
         val filtered = when (libraryMode) {
             "Mais tocadas" -> filteredBase.sortedByDescending { playCounts.optInt(it.uri.toString(), 0) }.filter { playCounts.optInt(it.uri.toString(), 0) > 0 }
-            "Últimas tocadas" -> filteredBase.sortedBy { history.indexOf(it.uri.toString()).let { index -> if (index < 0) Int.MAX_VALUE else index } }
+            "Últimas tocadas" -> filteredBase.sortedBy { historyOrder[it.uri.toString()] ?: Int.MAX_VALUE }
             else -> filteredBase
         }
         if (filtered.isEmpty()) {
@@ -2475,6 +2476,13 @@ class MainActivity : Activity() {
             return
         }
         val chosen = queue.random()
+        val counts = JSONObject(prefs.getString("play_counts", "{}") ?: "{}")
+        val key = chosen.uri.toString()
+        counts.put(key, counts.optInt(key, 0) + 1)
+        val previous = org.json.JSONArray(prefs.getString("history", "[]") ?: "[]")
+        val recent = mutableListOf(key)
+        for (i in 0 until previous.length()) previous.optString(i).takeIf { it.isNotBlank() && it != key }?.let { recent.add(it) }
+        prefs.edit().putString("play_counts", counts.toString()).putString("history", org.json.JSONArray(recent.take(100)).toString()).apply()
         currentTrack = chosen
         nowPlaying.text = "Tocando aleatoriamente: ${chosen.title} — ${chosen.artist}"
         updateMiniPlayer(chosen)
