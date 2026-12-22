@@ -9,7 +9,7 @@ android {
 
     defaultConfig {
         applicationId = "com.siercorp.samusic"
-        minSdk = 23
+        minSdk = 24
         targetSdk = 35
         versionCode = 1
         versionName = "1.0.0"
@@ -26,4 +26,9 @@ android {
     packaging {
         jniLibs.useLegacyPackaging = true
     }
+}
+
+dependencies {
+    implementation("com.github.mzgs:FFmpegX-Android:3.0.0")
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")
 }
