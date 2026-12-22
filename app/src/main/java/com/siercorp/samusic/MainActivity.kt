@@ -30,6 +30,11 @@ import android.widget.ScrollView
 import android.widget.TextView
 import java.io.File
 import java.util.concurrent.Executors
+import com.mzgs.ffmpegx.FFmpeg
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 data class Track(
     val id: Long,
@@ -76,6 +81,7 @@ class MainActivity : Activity() {
     private fun genreMap() = JSONObject(prefs.getString("genre_assignments", "{}") ?: "{}")
     private fun effectiveFolder(t: Track) = folderMap().optString(t.uri.toString(), t.folder)
     private val requestCodeAudio = 410
+    private val requestCodeVideoToMp3 = 514
     private val requestCodeWhatsApp = 511
     private var importedId = -1L
     private val importQueue = ArrayDeque<Triple<Uri, String, String>>()
@@ -189,6 +195,7 @@ class MainActivity : Activity() {
         importRow.addView(makeControl("＋ Gênero") { createGenreFolder() }, actionButtonParams)
         importRow.addView(makeControl("＋ Criar playlist") { createPlaylist() }, actionButtonParams)
         importRow.addView(makeControl("＋ Importar música") { showImportOptions() }, actionButtonParams)
+        importRow.addView(makeControl("🎬 Vídeo → MP3") { chooseVideoForMp3() }, actionButtonParams)
 
         searchInput = EditText(this).apply {
             hint = "Pesquisar nas músicas do aparelho"
@@ -686,6 +693,87 @@ class MainActivity : Activity() {
     private fun controlParams() = LinearLayout.LayoutParams(
         0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f
     ).apply { marginEnd = 5 }
+
+    private fun chooseVideoForMp3() {
+        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = "video/*"
+        }
+        startActivityForResult(intent, requestCodeVideoToMp3)
+    }
+
+    private fun convertVideoToMp3(videoUri: Uri) {
+        val title = queryDisplayName(videoUri).substringBeforeLast('.').trim()
+            .ifBlank { "SAMUSIC_" + System.currentTimeMillis() }
+        Toast.makeText(this, "Convertendo vídeo para MP3…", Toast.LENGTH_LONG).show()
+        CoroutineScope(Dispatchers.IO).launch {
+            val stamp = System.currentTimeMillis()
+            val input = File(cacheDir, "samusic_video_input_" + stamp)
+            val output = File(cacheDir, "samusic_audio_" + stamp + ".mp3")
+            try {
+                contentResolver.openInputStream(videoUri).use { source ->
+                    if (source == null) throw IllegalStateException("Não foi possível abrir o vídeo.")
+                    input.outputStream().use { target -> source.copyTo(target) }
+                }
+                val ffmpeg = FFmpeg.initialize(this@MainActivity)
+                val success = ffmpeg.execute(listOf(
+                    "-y", "-i", input.absolutePath, "-map", "0:a:0", "-vn",
+                    "-codec:a", "libmp3lame", "-b:a", "192k", "-id3v2_version", "3",
+                    output.absolutePath
+                ))
+                if (!success || !output.exists() || output.length() == 0L) {
+                    throw IllegalStateException("O vídeo não contém uma faixa de áudio compatível.")
+                }
+                val savedUri = saveConvertedMp3(output, title)
+                withContext(Dispatchers.Main) {
+                    tracks.add(Track(importedId--, title, "Artista desconhecido", emptySet(),
+                        "SAMUSIC • Convertidos", savedUri, "Áudio extraído", true))
+                    selectedFolder = "SAMUSIC • Convertidos"
+                    renderFolderFilters()
+                    renderGenreFilters()
+                    renderTracks()
+                    nowPlaying.text = "MP3 criado: " + title
+                    Toast.makeText(this@MainActivity, "MP3 salvo em Música/SAMUSIC.", Toast.LENGTH_LONG).show()
+                }
+            } catch (error: Exception) {
+                withContext(Dispatchers.Main) {
+                    Toast.makeText(this@MainActivity, "Falha na conversão: " + (error.message ?: "erro desconhecido"), Toast.LENGTH_LONG).show()
+                }
+            } finally {
+                input.delete()
+                output.delete()
+            }
+        }
+    }
+
+    private fun saveConvertedMp3(source: File, title: String): Uri {
+        val safeTitle = title.replace(Regex("[\\\\/:*?<>|]"), "_").ifBlank { "SAMUSIC_audio" }
+        val fileName = safeTitle + ".mp3"
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val values = android.content.ContentValues().apply {
+                put(MediaStore.Audio.Media.DISPLAY_NAME, fileName)
+                put(MediaStore.Audio.Media.MIME_TYPE, "audio/mpeg")
+                put(MediaStore.Audio.Media.RELATIVE_PATH, Environment.DIRECTORY_MUSIC + "/SAMUSIC")
+                put(MediaStore.Audio.Media.IS_MUSIC, 1)
+            }
+            val uri = contentResolver.insert(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, values)
+                ?: throw IllegalStateException("Não foi possível criar o MP3 na biblioteca.")
+            try {
+                contentResolver.openOutputStream(uri, "w").use { target ->
+                    if (target == null) throw IllegalStateException("Não foi possível salvar o MP3.")
+                    source.inputStream().use { it.copyTo(target) }
+                }
+            } catch (error: Exception) {
+                contentResolver.delete(uri, null, null)
+                throw error
+            }
+            return uri
+        }
+        val directory = File(getExternalFilesDir(Environment.DIRECTORY_MUSIC), "SAMUSIC").apply { mkdirs() }
+        val destination = File(directory, fileName)
+        source.copyTo(destination, overwrite = true)
+        return Uri.fromFile(destination)
+    }
 
     private fun makeControl(label: String, action: () -> Unit): Button =
         Button(this).apply {
@@ -1250,6 +1338,10 @@ class MainActivity : Activity() {
             prefs.edit().putString("profile_photo", photoUri.toString()).apply()
             loadProfilePhoto()
             Toast.makeText(this, "Foto do perfil atualizada.", Toast.LENGTH_SHORT).show()
+        } else if (requestCode == requestCodeVideoToMp3) {
+            val videoUri = data.data ?: return
+            try { contentResolver.takePersistableUriPermission(videoUri, Intent.FLAG_GRANT_READ_URI_PERMISSION) } catch (_: Exception) { }
+            convertVideoToMp3(videoUri)
         } else if (requestCode == requestCodeWhatsApp) {
             val selected = mutableListOf<Uri>()
             data.clipData?.let { clip ->
