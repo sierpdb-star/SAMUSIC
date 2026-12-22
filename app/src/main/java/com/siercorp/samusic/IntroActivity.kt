@@ -2,15 +2,19 @@ package com.siercorp.samusic
 
 import android.app.Activity
 import android.content.Intent
+import android.media.MediaPlayer
 import android.os.Bundle
+import android.view.SurfaceHolder
+import android.view.SurfaceView
 import android.view.View
 import android.widget.FrameLayout
-import android.widget.VideoView
-import java.io.File
-import java.io.FileOutputStream
+import java.util.concurrent.atomic.AtomicBoolean
 
-class IntroActivity : Activity() {
-    private var leaving = false
+class IntroActivity : Activity(), SurfaceHolder.Callback {
+    private var player: MediaPlayer? = null
+    private val leaving = AtomicBoolean(false)
+    private var prepared = false
+    private var surfaceReady = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -22,49 +26,68 @@ class IntroActivity : Activity() {
                 or View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
                 or View.SYSTEM_UI_FLAG_LAYOUT_STABLE)
 
-        val video = VideoView(this)
+        val surface = SurfaceView(this)
+        surface.holder.addCallback(this)
         setContentView(FrameLayout(this).apply {
             setBackgroundColor(android.graphics.Color.BLACK)
-            addView(video, FrameLayout.LayoutParams(
+            addView(surface, FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT,
                 FrameLayout.LayoutParams.MATCH_PARENT
             ))
         })
+    }
 
+    override fun surfaceCreated(holder: SurfaceHolder) {
+        surfaceReady = true
+        startIntro(holder)
+    }
+
+    override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) = Unit
+
+    override fun surfaceDestroyed(holder: SurfaceHolder) {
+        surfaceReady = false
+    }
+
+    private fun startIntro(holder: SurfaceHolder) {
+        if (player != null || isFinishing || leaving.get()) return
         try {
-            // VideoView não resolve de forma confiável file:///android_asset.
-            // Copia o MP4 empacotado para o cache e reproduz pelo caminho local.
-            val introFile = File(cacheDir, "samusic_intro.mp4")
-            assets.open("YouCut_20261222_163056384.mp4").use { input ->
-                FileOutputStream(introFile, false).use { output ->
-                    input.copyTo(output)
-                    output.flush()
+            val mp = MediaPlayer()
+            player = mp
+            mp.setDisplay(holder)
+            mp.setOnPreparedListener {
+                prepared = true
+                if (surfaceReady && !isFinishing && !leaving.get()) {
+                    it.isLooping = false
+                    it.start()
                 }
             }
-            if (!introFile.exists() || introFile.length() == 0L) {
-                openLibrary()
-                return
-            }
-
-            video.setOnCompletionListener { openLibrary() }
-            video.setOnErrorListener { _, _, _ ->
+            mp.setOnCompletionListener { openLibrary() }
+            mp.setOnErrorListener { _, _, _ ->
                 openLibrary()
                 true
             }
-            video.setOnPreparedListener { player ->
-                player.isLooping = false
-                video.start()
+            assets.openFd("YouCut_20261222_163056384.mp4").use { afd ->
+                mp.setDataSource(afd.fileDescriptor, afd.startOffset, afd.length)
             }
-            video.setVideoPath(introFile.absolutePath)
+            mp.setScreenOnWhilePlaying(true)
+            mp.prepareAsync()
         } catch (_: Exception) {
             openLibrary()
         }
     }
 
     private fun openLibrary() {
-        if (leaving || isFinishing) return
-        leaving = true
+        if (!leaving.compareAndSet(false, true) || isFinishing) return
+        try { player?.stop() } catch (_: Exception) {}
+        try { player?.release() } catch (_: Exception) {}
+        player = null
         startActivity(Intent(this, MainActivity::class.java))
         finish()
+    }
+
+    override fun onDestroy() {
+        try { player?.release() } catch (_: Exception) {}
+        player = null
+        super.onDestroy()
     }
 }
