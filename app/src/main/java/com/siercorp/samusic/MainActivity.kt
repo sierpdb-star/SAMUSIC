@@ -79,6 +79,16 @@ class MainActivity : Activity() {
     private fun customFolders() = prefs.getStringSet("custom_folders", emptySet()).orEmpty().toMutableSet()
     private fun folderMap() = JSONObject(prefs.getString("folder_assignments", "{}") ?: "{}")
     private fun genreMap() = JSONObject(prefs.getString("genre_assignments", "{}") ?: "{}")
+    private fun metadataMap() = JSONObject(prefs.getString("track_metadata", "{}") ?: "{}")
+    private fun trackMetadata(track: Track): JSONObject = metadataMap().optJSONObject(track.uri.toString()) ?: JSONObject()
+    private fun metadataValue(track: Track, key: String, fallback: String = ""): String =
+        trackMetadata(track).optString(key, fallback).takeIf { it.isNotBlank() } ?: fallback
+    private fun displayedArtist(track: Track): String {
+        val singer = metadataValue(track, "singer", track.artist)
+        val band = metadataValue(track, "band")
+        return listOf(singer, band).filter { it.isNotBlank() && !it.equals("Não informado", true) }.distinct().joinToString(" • ")
+            .ifBlank { track.artist }
+    }
     private fun effectiveFolder(t: Track) = folderMap().optString(t.uri.toString(), t.folder)
     private val requestCodeAudio = 410
     private val requestCodeVideoToMp3 = 514
@@ -415,6 +425,78 @@ class MainActivity : Activity() {
         dialog.show()
     }
 
+    private fun editTrackMetadata(track: Track) {
+        val current = trackMetadata(track)
+        val fields = listOf(
+            "singer" to "Cantor / intérprete",
+            "band" to "Banda",
+            "genre" to "Gênero",
+            "composer" to "Compositor",
+            "year" to "Ano de criação / lançamento"
+        )
+        val inputs = fields.map { (key, label) ->
+            key to neonInput(label).apply {
+                setText(current.optString(key, when (key) {
+                    "singer" -> track.artist
+                    "genre" -> track.genres.joinToString(", ")
+                    else -> ""
+                }))
+            }
+        }
+        val form = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(14), dp(8), dp(14), dp(8))
+            inputs.forEach { (_, input) ->
+                addView(input, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                    bottomMargin = dp(8)
+                })
+            }
+        }
+        val dialog = AlertDialog.Builder(this).setTitle("Editar dados da música")
+            .setView(ScrollView(this).apply { addView(form) })
+            .setNegativeButton("Cancelar", null)
+            .setPositiveButton("Salvar", null).create()
+        dialog.setOnShowListener {
+            dialog.window?.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(0xFF000000.toInt()))
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE)?.setTextColor(0xFFCE55FF.toInt())
+            dialog.getButton(AlertDialog.BUTTON_NEGATIVE)?.setTextColor(0xFFCE55FF.toInt())
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE)?.setOnClickListener {
+                val map = metadataMap()
+                val values = JSONObject()
+                inputs.forEach { (key, input) -> values.put(key, input.text.toString().trim()) }
+                map.put(track.uri.toString(), values)
+                prefs.edit().putString("track_metadata", map.toString()).apply()
+                dialog.dismiss()
+                renderTracks()
+                Toast.makeText(this, "Dados da música atualizados.", Toast.LENGTH_SHORT).show()
+            }
+        }
+        dialog.show()
+    }
+
+    private fun renewTrack(track: Track) {
+        try {
+            val retriever = MediaMetadataRetriever()
+            retriever.setDataSource(this, track.uri)
+            val values = JSONObject()
+            fun read(key: Int): String = retriever.extractMetadata(key)
+                ?.takeIf { it.isNotBlank() && !it.equals("<unknown>", true) }.orEmpty()
+            values.put("singer", read(MediaMetadataRetriever.METADATA_KEY_ARTIST))
+            values.put("band", read(MediaMetadataRetriever.METADATA_KEY_ALBUMARTIST))
+            values.put("genre", read(MediaMetadataRetriever.METADATA_KEY_GENRE))
+            values.put("composer", read(MediaMetadataRetriever.METADATA_KEY_COMPOSER))
+            values.put("year", read(MediaMetadataRetriever.METADATA_KEY_YEAR))
+            retriever.release()
+            val map = metadataMap()
+            map.put(track.uri.toString(), values)
+            prefs.edit().putString("track_metadata", map.toString()).apply()
+            renderTracks()
+            Toast.makeText(this, "Informações do arquivo atualizadas. Você pode editá-las nos três pontinhos.", Toast.LENGTH_LONG).show()
+        } catch (error: Exception) {
+            Toast.makeText(this, "Não foi possível renovar os dados: ${error.message ?: "arquivo indisponível"}", Toast.LENGTH_LONG).show()
+        }
+    }
+
     private fun showTrackInfo(track: Track) {
         val retriever = MediaMetadataRetriever()
         val fields = try {
@@ -430,8 +512,19 @@ class MainActivity : Activity() {
                 "Ano de lançamento" to "Não informado", "Compositor" to "Não informado",
                 "Gênero" to track.genres.joinToString(", ").ifBlank { "Não informado" }, "Origem" to track.folder)
         } finally { try { retriever.release() } catch (_: Exception) {} }
+        val meta = trackMetadata(track)
+        val displayFields = listOf(
+            "Música" to track.title,
+            "Cantor / intérprete" to metadataValue(track, "singer", track.artist),
+            "Banda" to metadataValue(track, "band", "Não informado"),
+            "Álbum" to track.album,
+            "Ano de criação / lançamento" to metadataValue(track, "year", fields.firstOrNull { it.first == "Ano de lançamento" }?.second ?: "Não informado"),
+            "Compositor" to metadataValue(track, "composer", fields.firstOrNull { it.first == "Compositor" }?.second ?: "Não informado"),
+            "Gênero" to metadataValue(track, "genre", track.genres.joinToString(", ").ifBlank { "Não informado" }),
+            "Origem" to track.folder
+        )
         val body = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(14), dp(8), dp(14), dp(8)) }
-        fields.forEach { (key, value) ->
+        displayFields.forEach { (key, value) ->
             body.addView(TextView(this).apply {
                 text = key + "\\n" + value
                 textSize = 14f
@@ -442,7 +535,9 @@ class MainActivity : Activity() {
         }
         AlertDialog.Builder(this).setTitle("Informações da música")
             .setView(ScrollView(this).apply { addView(body) })
-            .setPositiveButton("Fechar", null).show()
+            .setPositiveButton("Fechar", null).show().apply {
+                window?.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(0xFF000000.toInt()))
+            }
     }
 
     private fun topIcon(iconRes: Int, description: String, action: () -> Unit) =
@@ -858,6 +953,8 @@ class MainActivity : Activity() {
         }
         section("📱  DO SEU CELULAR", "Escolha arquivos de áudio salvos no aparelho.")
         content.addView(neonAction("＋  Selecionar arquivos de música") { chooseAudioFiles() }, providerButtonParams())
+        section("📦  4SHARED", "Abra o 4shared para localizar e baixar músicas disponíveis na sua conta.")
+        content.addView(neonAction("Abrir 4shared") { openFourShared() }, providerButtonParams())
         section("🌐  PESQUISAR NA INTERNET", "Encontre a música; o download depende da autorização oferecida pela fonte.")
         content.addView(neonAction("⌕  Pesquisar músicas e artistas") { showMusicProvidersSearch() }, providerButtonParams())
         section("☁  SUA NUVEM", "Acesse sua biblioteca pessoal do SAMUSIC.")
@@ -875,6 +972,18 @@ class MainActivity : Activity() {
                 window?.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(0xFF101018.toInt()))
                 getButton(AlertDialog.BUTTON_NEGATIVE)?.setTextColor(0xFFCE55FF.toInt())
             }
+    }
+
+    private fun openFourShared() {
+        val packageName = "com.forshared.files"
+        val launchIntent = packageManager.getLaunchIntentForPackage(packageName)
+        if (launchIntent != null) {
+            startActivity(launchIntent)
+        } else {
+            val storeIntent = Intent(Intent.ACTION_VIEW,
+                Uri.parse("https://play.google.com/store/apps/details?id=com.forshared.files"))
+            startActivity(storeIntent)
+        }
     }
 
     private fun showMusicProvidersSearch() {
@@ -2214,7 +2323,7 @@ class MainActivity : Activity() {
             }
             row.addView(cover, LinearLayout.LayoutParams(dp(56), dp(56)))
             row.addView(TextView(this).apply {
-                text = track.title + "\\n" + track.artist
+                text = track.title + "\\n" + displayedArtist(track)
                 textSize = 14f
                 maxLines = 2
                 setTextColor(0xFFF4E9FF.toInt())
@@ -2243,13 +2352,27 @@ class MainActivity : Activity() {
             row.addView(TextView(this).apply {
                 text="⋮";textSize=23f;gravity=Gravity.CENTER;setTextColor(0xFFCE55FF.toInt())
                 setOnClickListener{
-                    val options = if (track.folder == "Áudios do WhatsApp") arrayOf("Transferir para minhas músicas", "Informações", "Excluir") else arrayOf("Definir gênero", "Informações", "Excluir")
+                    val options = if (track.folder == "Áudios do WhatsApp")
+                        arrayOf("Transferir para minhas músicas", "Editar dados", "Renovar música", "Informações", "Excluir")
+                    else arrayOf("Editar dados", "Renovar música", "Definir gênero", "Informações", "Excluir")
                     AlertDialog.Builder(this@MainActivity).setTitle(track.title)
-                        .setItems(options){_,which->
+                        .setItems(options) { _, which ->
                             if (track.folder == "Áudios do WhatsApp") {
-                                when (which) { 0 -> transferWhatsAppAudio(track); 1 -> showTrackInfo(track); 2 -> confirmTrashTracks(track.title, listOf(track.uri)) }
-                            } else when(which){0->setTrackGenre(track);1->showTrackInfo(track);2->confirmTrashTracks(track.title, listOf(track.uri))}
-                        }.show().apply{window?.setBackgroundDrawable(neonCard())}
+                                when (which) {
+                                    0 -> transferWhatsAppAudio(track)
+                                    1 -> editTrackMetadata(track)
+                                    2 -> renewTrack(track)
+                                    3 -> showTrackInfo(track)
+                                    4 -> confirmTrashTracks(track.title, listOf(track.uri))
+                                }
+                            } else when (which) {
+                                0 -> editTrackMetadata(track)
+                                1 -> renewTrack(track)
+                                2 -> setTrackGenre(track)
+                                3 -> showTrackInfo(track)
+                                4 -> confirmTrashTracks(track.title, listOf(track.uri))
+                            }
+                        }.show().apply { window?.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(0xFF000000.toInt())) }
                 }
             },LinearLayout.LayoutParams(dp(30),dp(56)))
             list.addView(row, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(8) })
