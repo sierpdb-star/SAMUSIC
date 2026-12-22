@@ -6,6 +6,7 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
     <application
+        android:extractNativeLibs="true"
         android:icon="@drawable/samusic_launcher"
         android:roundIcon="@drawable/samusic_launcher"
         android:allowBackup="true"
