@@ -2,11 +2,12 @@ package com.siercorp.samusic
 
 import android.app.Activity
 import android.content.Intent
-import android.net.Uri
 import android.os.Bundle
 import android.view.View
 import android.widget.FrameLayout
 import android.widget.VideoView
+import java.io.File
+import java.io.FileOutputStream
 
 class IntroActivity : Activity() {
     private var leaving = false
@@ -30,15 +31,33 @@ class IntroActivity : Activity() {
             ))
         })
 
-        video.setVideoURI(Uri.parse("file:///android_asset/YouCut_20261222_163056384.mp4"))
-        video.setOnCompletionListener { openLibrary() }
-        video.setOnErrorListener { _, _, _ ->
+        try {
+            // VideoView não resolve de forma confiável file:///android_asset.
+            // Copia o MP4 empacotado para o cache e reproduz pelo caminho local.
+            val introFile = File(cacheDir, "samusic_intro.mp4")
+            assets.open("YouCut_20261222_163056384.mp4").use { input ->
+                FileOutputStream(introFile, false).use { output ->
+                    input.copyTo(output)
+                    output.flush()
+                }
+            }
+            if (!introFile.exists() || introFile.length() == 0L) {
+                openLibrary()
+                return
+            }
+
+            video.setOnCompletionListener { openLibrary() }
+            video.setOnErrorListener { _, _, _ ->
+                openLibrary()
+                true
+            }
+            video.setOnPreparedListener { player ->
+                player.isLooping = false
+                video.start()
+            }
+            video.setVideoPath(introFile.absolutePath)
+        } catch (_: Exception) {
             openLibrary()
-            true
-        }
-        video.setOnPreparedListener { player ->
-            player.isLooping = false
-            video.start()
         }
     }
 
