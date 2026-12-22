@@ -79,14 +79,26 @@ class PlayerActivity : Activity() {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
         }
-        listOf("↻¹" to "1×", "∞" to "EVER", "↻" to "ALL", "▶" to "ALEATÓRIO").forEach { (symbol, mode) ->
-            modeControls.addView(control(symbol) {
-                if (mode == "ALEATÓRIO") sendRandomPlayback() else sendModeAction(mode)
-            }, LinearLayout.LayoutParams(0, dp(48), 1f).apply {
+        listOf("↻¹" to "1×", "∞" to "EVER", "↻" to "ALL", "🔀" to "ALEATÓRIO").forEach { (symbol, mode) ->
+            val modeButton = control(symbol) {
+                if (mode == "ALEATÓRIO") {
+                    val prefs = getSharedPreferences("samusic_library", MODE_PRIVATE)
+                    val active = prefs.getString("playback_mode", "ALL") == "ALEATÓRIO"
+                    prefs.edit().putString("playback_mode", if (active) "ALL" else "ALEATÓRIO").apply()
+                    if (active) sendModeAction("ALL") else sendRandomPlayback()
+                } else {
+                    getSharedPreferences("samusic_library", MODE_PRIVATE).edit().putString("playback_mode", mode).apply()
+                    sendModeAction(mode)
+                }
+                refreshModeButtons(modeControls)
+            }
+            modeButton.tag = mode
+            modeControls.addView(modeButton, LinearLayout.LayoutParams(0, dp(48), 1f).apply {
                 marginStart = dp(3)
                 marginEnd = dp(3)
             })
         }
+        refreshModeButtons(modeControls)
         root.addView(modeControls)
 
         val controls = LinearLayout(this).apply {
@@ -145,6 +157,21 @@ class PlayerActivity : Activity() {
             art.setImageResource(R.drawable.samusic_launcher)
         } finally {
             try { retriever?.release() } catch (_: Exception) { }
+        }
+    }
+
+    private fun refreshModeButtons(container: LinearLayout) {
+        val activeMode = getSharedPreferences("samusic_library", MODE_PRIVATE)
+            .getString("playback_mode", "ALL") ?: "ALL"
+        for (i in 0 until container.childCount) {
+            val button = container.getChildAt(i) as? Button ?: continue
+            val selected = button.tag?.toString() == activeMode
+            button.alpha = if (selected) 1f else 0.55f
+            button.background = android.graphics.drawable.GradientDrawable().apply {
+                setColor(if (selected) 0xFF7040A0.toInt() else 0xFF292434.toInt())
+                cornerRadius = dp(18).toFloat()
+                setStroke(dp(if (selected) 2 else 1), 0xFFB64DFF.toInt())
+            }
         }
     }
 
