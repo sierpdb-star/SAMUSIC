@@ -26,7 +26,6 @@ import android.Manifest
 import android.media.browse.MediaBrowser
 import android.media.MediaDescription
 import android.media.MediaMetadata
-import android.media.MediaSessionManager
 
 class PlaybackService : MediaBrowserService() {
     companion object {
