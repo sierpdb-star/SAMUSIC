@@ -29,7 +29,14 @@
         </service>
         <activity android:name=".CloudActivity" android:exported="false" />
         <activity android:name=".PlayerActivity" android:exported="false" android:screenOrientation="portrait" />
-        <activity android:name=".MainActivity" android:exported="false" />
+        <activity android:name=".MainActivity" android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="samusic" android:host="auth" android:path="/callback" />
+            </intent-filter>
+        </activity>
         <activity android:name=".IntroActivity" android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
