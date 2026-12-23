@@ -1716,7 +1716,7 @@ class MainActivity : Activity() {
 
         val availableGenres = tracks.flatMap { it.genres }.distinct()
         if (selectedGenre != "Todos" && selectedGenre !in availableGenres && selectedGenre != "Sem gênero") selectedGenre = "Todos"
-        if (libraryMode !in listOf("Minhas músicas", "Áudios do WhatsApp", "Playlists", "Faixas", "Favoritos", "Artistas", "Álbuns", "Mais tocadas", "Últimas tocadas")) libraryMode = "Minhas músicas"
+        if (libraryMode !in listOf("Minhas músicas", "Áudios do WhatsApp", "Playlists", "Faixas", "Favoritos", "Artistas", "Álbuns", "Mais tocadas", "Pasta SAMUSIC")) libraryMode = "Minhas músicas"
         renderLibraryFilters()
         renderGenreFilters()
         renderTracks()
@@ -1938,14 +1938,15 @@ class MainActivity : Activity() {
             }
             labels.forEach { label ->
                 val display = if (label == "Áudios do WhatsApp") "Áudios do\\nWhatsApp" else label
-                row.addView(makeFilterChip(display, libraryMode == label) {
-                    libraryMode = label
+                val selectedMode = if (label == "Últimas tocadas") "Pasta SAMUSIC" else label
+                row.addView(makeFilterChip(display, libraryMode == selectedMode) {
+                    libraryMode = selectedMode
                     selectedGenre = "Todos"
                     selectedArtist = "Todos"
                     selectedAlbum = "Todos"
                     selectedPlaylist = ""
                     if (::searchInput.isInitialized) searchInput.setText("")
-                    if (::listHeading.isInitialized) listHeading.text = label.uppercase()
+                    if (::listHeading.isInitialized) listHeading.text = if (label == "Últimas tocadas") "SAMUSIC" else label.uppercase()
                     renderLibraryFilters()
                     when (label) {
                         "Playlists" -> showPlaylistPicker()
@@ -2323,7 +2324,8 @@ class MainActivity : Activity() {
                     track.uri.toString() in (playlists[selectedPlaylist] ?: emptyList())
                 "Favoritos" -> track.uri.toString() in favorites
                 "Mais tocadas" -> true
-                "Últimas tocadas" -> track.uri.toString() in historyUris
+                "Pasta SAMUSIC" -> effectiveFolder(track).contains("SAMUSIC", ignoreCase = true) ||
+                    track.folder.contains("SAMUSIC", ignoreCase = true)
                 else -> false
             }
             val matchesGenre = when (selectedGenre) {
@@ -2334,10 +2336,10 @@ class MainActivity : Activity() {
             val matchesArtist = selectedArtist == "Todos" || track.artist.contains(selectedArtist, ignoreCase = true)
             val matchesAlbum = selectedAlbum == "Todos" || track.album.equals(selectedAlbum, ignoreCase = true)
             inLibraryMode &&
-                (libraryMode == "Favoritos" || libraryMode == "Mais tocadas" || libraryMode == "Últimas tocadas" || matchesGenre) &&
+                (libraryMode == "Favoritos" || libraryMode == "Mais tocadas" || libraryMode == "Pasta SAMUSIC" || matchesGenre) &&
                 (libraryMode != "Artistas" || matchesArtist) &&
                 (libraryMode != "Álbuns" || matchesAlbum) &&
-                (libraryMode == "Favoritos" || libraryMode == "Mais tocadas" || libraryMode == "Últimas tocadas" || libraryMode == "Artistas" || libraryMode == "Álbuns" || (matchesArtist && matchesAlbum)) && (
+                (libraryMode == "Favoritos" || libraryMode == "Mais tocadas" || libraryMode == "Pasta SAMUSIC" || libraryMode == "Artistas" || libraryMode == "Álbuns" || (matchesArtist && matchesAlbum)) && (
                 query.isBlank() ||
                     track.title.contains(query, ignoreCase = true) ||
                     track.artist.contains(query, ignoreCase = true) ||
@@ -2346,8 +2348,10 @@ class MainActivity : Activity() {
                 )
         }
         val filtered = when (libraryMode) {
-            "Mais tocadas" -> filteredBase.sortedByDescending { playCounts.optInt(it.uri.toString(), 0) }.filter { playCounts.optInt(it.uri.toString(), 0) > 0 }
-            "Últimas tocadas" -> filteredBase.sortedBy { historyOrder[it.uri.toString()] ?: Int.MAX_VALUE }
+            "Mais tocadas" -> filteredBase
+                .filter { playCounts.optInt(it.uri.toString(), 0) > 0 || it.uri.toString() in historyUris }
+                .sortedWith(compareByDescending<Track> { playCounts.optInt(it.uri.toString(), 0) }
+                    .thenBy { historyOrder[it.uri.toString()] ?: Int.MAX_VALUE })
             else -> filteredBase
         }
         if (filtered.isEmpty()) {
