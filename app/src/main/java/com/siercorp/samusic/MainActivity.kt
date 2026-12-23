@@ -93,6 +93,10 @@ class MainActivity : Activity() {
             .ifBlank { track.artist }
     }
     private fun effectiveFolder(t: Track) = folderMap().optString(t.uri.toString(), t.folder)
+    private fun effectiveGenres(t: Track): Set<String> {
+        val assigned = genreMap().optString(t.uri.toString()).ifBlank { metadataValue(t, "genre") }
+        return if (assigned.isNotBlank()) setOf(assigned) else t.genres
+    }
     private val requestCodeAudio = 410
     private val requestCodeVideoToMp3 = 514
     private val requestCodeWhatsApp = 511
@@ -2561,20 +2565,25 @@ class MainActivity : Activity() {
         if (!::genreBar.isInitialized) return
         genreBar.removeAllViews()
         val musicTracks = tracks.filter { it.isMusic && it.folder != "Áudios do WhatsApp" && it.folder != "Músicas editadas" }
-        val names = (musicTracks.flatMap { it.genres } + prefs.getStringSet("custom_genres", emptySet()).orEmpty()).distinct().sortedBy { it.lowercase() }
-        val options = listOf("Todos") + names + if (musicTracks.any { it.genres.isEmpty() }) listOf("Sem gênero") else emptyList()
+        val names = (musicTracks.flatMap { effectiveGenres(it) } + prefs.getStringSet("custom_genres", emptySet()).orEmpty()).distinct().sortedBy { it.lowercase() }
+        val options = listOf("Todos") + names + if (musicTracks.any { effectiveGenres(it).isEmpty() }) listOf("Sem gênero") else emptyList()
         options.forEach { name ->
             val count = when (name) {
                 "Todos" -> musicTracks.size
-                "Sem gênero" -> musicTracks.count { it.genres.isEmpty() }
-                else -> musicTracks.count { name in it.genres }
+                "Sem gênero" -> musicTracks.count { effectiveGenres(it).isEmpty() }
+                else -> musicTracks.count { name in effectiveGenres(it) }
             }
             genreBar.addView(makeFilterChip("$name ($count)", selectedGenre == name) {
                 selectedGenre = name
                 selectedArtist = "Todos"
+                selectedAlbum = "Todos"
+                selectedPlaylist = ""
+                selectedFolder = "Todas as músicas"
+                libraryMode = "Minhas músicas"
+                if (::listHeading.isInitialized) listHeading.text = if (name == "Todos") "MINHAS MÚSICAS" else "GÊNERO: " + name.uppercase()
+                renderFolderFilters()
                 renderGenreFilters()
                 renderTracks()
-                if (name == "Sem gênero") showArtistPicker()
             }, filterParams())
         }
     }
@@ -2631,8 +2640,8 @@ class MainActivity : Activity() {
             }
             val matchesGenre = when (selectedGenre) {
                 "Todos" -> true
-                "Sem gênero" -> track.genres.isEmpty()
-                else -> selectedGenre in track.genres
+                "Sem gênero" -> effectiveGenres(track).isEmpty()
+                else -> selectedGenre in effectiveGenres(track)
             }
             val matchesArtist = selectedArtist == "Todos" || track.artist.contains(selectedArtist, ignoreCase = true)
             val matchesAlbum = selectedAlbum == "Todos" || track.album.equals(selectedAlbum, ignoreCase = true)
@@ -2644,7 +2653,7 @@ class MainActivity : Activity() {
                 query.isBlank() ||
                     track.title.contains(query, ignoreCase = true) ||
                     track.artist.contains(query, ignoreCase = true) ||
-                    track.genres.any { it.contains(query, ignoreCase = true) } ||
+                    effectiveGenres(track).any { it.contains(query, ignoreCase = true) } ||
                     track.folder.contains(query, ignoreCase = true)
                 )
         }
