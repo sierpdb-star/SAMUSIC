@@ -201,7 +201,7 @@ class MainActivity : Activity() {
             setPadding(0, 8, 0, 8)
         }
         val importRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
-        val actionButtonParams = LinearLayout.LayoutParams(0, dp(44), 1f).apply {
+        val actionButtonParams = LinearLayout.LayoutParams(0, dp(60), 1f).apply {
             marginStart = dp(3); marginEnd = dp(3)
         }
         importRow.addView(makeControl("＋ Gênero") { createGenreFolder() }, actionButtonParams)
