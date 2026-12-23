@@ -108,6 +108,7 @@ class MainActivity : Activity() {
         }
         buildScreen()
         requestAudioAccess()
+        handleAuthCallback(intent)
     }
 
     private fun buildScreen() {
@@ -612,83 +613,207 @@ class MainActivity : Activity() {
             profileAvatar.setImageResource(android.R.drawable.ic_menu_myplaces)
             return
         }
+        if (savedPhoto.startsWith("https://") || savedPhoto.startsWith("http://")) {
+            Thread {
+                try {
+                    val bitmap = URL(savedPhoto).openStream().use { BitmapFactory.decodeStream(it) }
+                    runOnUiThread {
+                        if (bitmap != null && ::profileAvatar.isInitialized) profileAvatar.setImageBitmap(bitmap)
+                    }
+                } catch (_: Exception) { }
+            }.start()
+            return
+        }
         try {
             profileAvatar.setImageURI(Uri.parse(savedPhoto))
-            if (profileAvatar.drawable == null) {
-                profileAvatar.setImageResource(android.R.drawable.ic_menu_myplaces)
-            }
+            if (profileAvatar.drawable == null) profileAvatar.setImageResource(android.R.drawable.ic_menu_myplaces)
         } catch (_: Exception) {
             profileAvatar.setImageResource(android.R.drawable.ic_menu_myplaces)
         }
     }
 
     private fun showProfileSettings() {
-        val name = EditText(this).apply {
-            hint = "Como devemos chamar você?"
-            setSingleLine(true)
-            setText(prefs.getString("profile_name", "Perfil"))
-            textSize = 16f
-            setTextColor(0xFFFFFFFF.toInt())
-            setHintTextColor(0xFFB99ACD.toInt())
-            setPadding(dp(14), dp(12), dp(14), dp(12))
-            background = neonCard()
-        }
-        val photoButton = Button(this).apply {
-            text = if (prefs.getString("profile_photo", null).isNullOrBlank()) "Adicionar foto do perfil" else "Trocar foto do perfil"
-            isAllCaps = false
-            setTextColor(0xFFF8EFFF.toInt())
-            background = neonCard()
-            setOnClickListener {
-                val picker = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
-                    addCategory(Intent.CATEGORY_OPENABLE)
-                    type = "image/*"
-                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
-                }
-                startActivityForResult(picker, requestCodeProfilePhoto)
+        val name = neonInput("Nome").apply { setSingleLine(true); setText(prefs.getString("profile_name", "Perfil")) }
+        val email = neonInput("E-mail").apply { setSingleLine(true); inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS }
+        val password = neonInput("Senha").apply { setSingleLine(true); inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD }
+        val photoButton = neonAction(if (prefs.getString("profile_photo", null).isNullOrBlank()) "＋ Foto do perfil" else "Trocar foto do perfil") {
+            val picker = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                addCategory(Intent.CATEGORY_OPENABLE); type = "image/*"
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
             }
+            startActivityForResult(picker, requestCodeProfilePhoto)
         }
         val content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(18), dp(14), dp(18), dp(8))
-            setBackgroundColor(0xFF15101D.toInt())
-            addView(TextView(this@MainActivity).apply {
-                text = "FOTO DO PERFIL"
-                textSize = 11f
-                letterSpacing = 0.08f
-                setTextColor(0xFFCE55FF.toInt())
-                setPadding(0, 0, 0, dp(7))
-            })
-            addView(photoButton, LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
-            ).apply { bottomMargin = dp(14) })
-            addView(TextView(this@MainActivity).apply {
-                text = "NOME DO PERFIL"
-                textSize = 11f
-                letterSpacing = 0.08f
-                setTextColor(0xFFCE55FF.toInt())
-                setPadding(0, 0, 0, dp(7))
-            })
-            addView(name, LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
-            ))
+            setPadding(dp(16), dp(12), dp(16), dp(8))
+            setBackgroundColor(0xFF09070D.toInt())
         }
-        val dialog = AlertDialog.Builder(this).setTitle("Editar perfil")
-            .setView(content)
-            .setNeutralButton("Abrir SAMUSIC ID") { _, _ -> runSamusicId() }
-            .setNegativeButton("Cancelar", null)
-            .setPositiveButton("Salvar") { _, _ ->
-                val profileName = name.text.toString().trim().ifBlank { "Perfil" }
-                prefs.edit().putString("profile_name", profileName).apply()
-                greeting.text = profileName
-                Toast.makeText(this, "Perfil atualizado.", Toast.LENGTH_SHORT).show()
-            }.create()
+        content.addView(TextView(this).apply {
+            text = "CONECTAR COM:"; textSize = 12f; typeface = android.graphics.Typeface.DEFAULT_BOLD
+            setTextColor(0xFFCE8BFF.toInt()); setPadding(0, 0, 0, dp(8))
+        })
+        val socialRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
+        listOf(Triple("G", "Google", "google"), Triple("●", "Apple", "apple"), Triple("f", "Facebook", "facebook")).forEach { (mark, label, provider) ->
+            val button = Button(this).apply {
+                text = "$mark  $label"; isAllCaps = false; textSize = 12f
+                setTextColor(0xFFF8EFFF.toInt()); background = neonCard()
+                setOnClickListener { connectSocialAccount(provider) }
+            }
+            socialRow.addView(button, LinearLayout.LayoutParams(0, dp(46), 1f).apply {
+                marginEnd = dp(4); marginStart = dp(4)
+            })
+        }
+        content.addView(socialRow)
+        content.addView(TextView(this).apply {
+            text = "Ou criar conta"; textSize = 14f; typeface = android.graphics.Typeface.DEFAULT_BOLD
+            setTextColor(0xFFCE8BFF.toInt()); setPadding(0, dp(18), 0, dp(8))
+        })
+        content.addView(name, providerButtonParams())
+        content.addView(email, providerButtonParams())
+        content.addView(password, providerButtonParams())
+        content.addView(photoButton, providerButtonParams())
+        content.addView(TextView(this).apply {
+            text = if (prefs.getString("auth_access_token", null).isNullOrBlank()) "Você pode usar o SAMUSIC sem criar conta." else "Conta conectada ao SAMUSIC."
+            textSize = 11f; setTextColor(0xFFBFA8CC.toInt()); setPadding(0, dp(8), 0, dp(4))
+        })
+        val scroll = ScrollView(this).apply { isFillViewport = false; addView(content) }
+        val dialog = AlertDialog.Builder(this).setTitle("PERFIL")
+            .setView(scroll).setNegativeButton("Cancelar", null).setPositiveButton("Salvar", null).create()
         dialog.setOnShowListener {
-            dialog.window?.setBackgroundDrawable(neonCard())
-            dialog.getButton(AlertDialog.BUTTON_POSITIVE)?.setTextColor(0xFFCE55FF.toInt())
+            dialog.window?.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(0xFF000000.toInt()))
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE)?.apply {
+                setTextColor(0xFFCE55FF.toInt())
+                setOnClickListener {
+                    val profileName = name.text.toString().trim().ifBlank { "Perfil" }
+                    val mail = email.text.toString().trim()
+                    val pass = password.text.toString()
+                    prefs.edit().putString("profile_name", profileName).apply()
+                    greeting.text = profileName
+                    if (mail.isBlank() && pass.isBlank()) {
+                        Toast.makeText(this@MainActivity, "Perfil salvo.", Toast.LENGTH_SHORT).show()
+                        dialog.dismiss()
+                    } else if (mail.isBlank() || !android.util.Patterns.EMAIL_ADDRESS.matcher(mail).matches()) {
+                        email.error = "Informe um e-mail válido"
+                    } else if (pass.length < 6) {
+                        password.error = "A senha precisa ter pelo menos 6 caracteres"
+                    } else {
+                        dialog.dismiss()
+                        createSamusicAccount(profileName, mail, pass)
+                    }
+                }
+            }
             dialog.getButton(AlertDialog.BUTTON_NEGATIVE)?.setTextColor(0xFFD9B8F0.toInt())
-            dialog.getButton(AlertDialog.BUTTON_NEUTRAL)?.setTextColor(0xFFCE55FF.toInt())
         }
         dialog.show()
+    }
+
+    private fun connectSocialAccount(provider: String) {
+        val redirect = "samusic://auth/callback"
+        val url = "https://tpnpmfvplkkomzgkzivk.supabase.co/auth/v1/authorize?provider=" +
+            URLEncoder.encode(provider, "UTF-8") + "&redirect_to=" + URLEncoder.encode(redirect, "UTF-8")
+        try {
+            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+        } catch (_: Exception) {
+            Toast.makeText(this, "Não foi possível abrir o login de $provider.", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    private fun createSamusicAccount(profileName: String, email: String, password: String) {
+        Thread {
+            var message = "Não foi possível criar a conta."
+            var success = false
+            try {
+                val endpoint = URL("https://tpnpmfvplkkomzgkzivk.supabase.co/auth/v1/signup")
+                val connection = (endpoint.openConnection() as HttpURLConnection).apply {
+                    requestMethod = "POST"; connectTimeout = 15000; readTimeout = 15000
+                    doOutput = true
+                    setRequestProperty("apikey", "sb_publishable_cSzrnPP48nytGtz0DDia-g_s5RFiGOc")
+                    setRequestProperty("Content-Type", "application/json")
+                    setRequestProperty("Accept", "application/json")
+                }
+                val body = JSONObject().apply {
+                    put("email", email); put("password", password)
+                    put("data", JSONObject().put("full_name", profileName))
+                }.toString()
+                connection.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
+                val code = connection.responseCode
+                val stream = if (code in 200..299) connection.inputStream else connection.errorStream
+                val response = stream?.bufferedReader()?.use { it.readText() }.orEmpty()
+                connection.disconnect()
+                val json = JSONObject(response.ifBlank { "{}" })
+                if (code in 200..299) {
+                    success = true
+                    val token = json.optString("access_token")
+                    val editor = prefs.edit().putString("profile_name", profileName).putString("profile_email", email)
+                    if (token.isNotBlank()) editor.putString("auth_access_token", token)
+                    editor.apply()
+                    message = if (token.isBlank()) "Conta criada. Confira seu e-mail para confirmar o cadastro." else "Conta criada e conectada ao SAMUSIC!"
+                } else {
+                    message = json.optString("msg", json.optString("message", json.optString("error_description", "Verifique os dados e tente novamente.")))
+                }
+            } catch (e: Exception) {
+                message = "Falha de conexão. Verifique a internet e tente novamente."
+            }
+            val result = message
+            val created = success
+            runOnUiThread {
+                if (created) greeting.text = profileName
+                Toast.makeText(this, result, Toast.LENGTH_LONG).show()
+            }
+        }.start()
+    }
+
+    private fun handleAuthCallback(callbackIntent: Intent?) {
+        val callback = callbackIntent?.data ?: return
+        if (callback.scheme != "samusic" || callback.host != "auth") return
+        val values = mutableMapOf<String, String>()
+        listOf(callback.query, callback.fragment).filterNotNull().forEach { part ->
+            part.split("&").forEach { item ->
+                val pair = item.split("=", limit = 2)
+                if (pair.size == 2) values[android.net.Uri.decode(pair[0])] = android.net.Uri.decode(pair[1])
+            }
+        }
+        val token = values["access_token"].orEmpty()
+        val error = values["error_description"] ?: values["error"]
+        if (token.isBlank()) {
+            Toast.makeText(this, error ?: "O login social não foi concluído. Confira se o provedor está habilitado.", Toast.LENGTH_LONG).show()
+            return
+        }
+        prefs.edit().putString("auth_access_token", token).apply()
+        loadSocialProfile(token)
+    }
+
+    private fun loadSocialProfile(token: String) {
+        Thread {
+            try {
+                val connection = (URL("https://tpnpmfvplkkomzgkzivk.supabase.co/auth/v1/user").openConnection() as HttpURLConnection).apply {
+                    requestMethod = "GET"; connectTimeout = 12000; readTimeout = 12000
+                    setRequestProperty("apikey", "sb_publishable_cSzrnPP48nytGtz0DDia-g_s5RFiGOc")
+                    setRequestProperty("Authorization", "Bearer $token")
+                }
+                val response = connection.inputStream.bufferedReader().use { it.readText() }
+                connection.disconnect()
+                val user = JSONObject(response)
+                val metadata = user.optJSONObject("user_metadata") ?: JSONObject()
+                val displayName = metadata.optString("full_name", metadata.optString("name", user.optString("email", "Perfil")))
+                val avatar = metadata.optString("avatar_url", metadata.optString("picture", ""))
+                prefs.edit().putString("profile_name", displayName).putString("profile_email", user.optString("email")).apply()
+                if (avatar.isNotBlank()) prefs.edit().putString("profile_photo", avatar).apply()
+                runOnUiThread {
+                    if (::greeting.isInitialized) greeting.text = displayName
+                    loadProfilePhoto()
+                    Toast.makeText(this, "Conta conectada: $displayName", Toast.LENGTH_LONG).show()
+                }
+            } catch (_: Exception) {
+                runOnUiThread { Toast.makeText(this, "Conta conectada, mas não foi possível carregar os dados do perfil.", Toast.LENGTH_LONG).show() }
+            }
+        }.start()
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleAuthCallback(intent)
     }
 
     private fun showPlaybackSettings() {
