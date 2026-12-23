@@ -1929,7 +1929,7 @@ class MainActivity : Activity() {
         val rows = listOf(
             listOf("Minhas músicas", "Favoritos", "Faixas"),
             listOf("Playlists", "Artistas", "Álbuns"),
-            listOf("Áudios do WhatsApp", "Mais tocadas", "Últimas tocadas")
+            listOf("Áudios do WhatsApp", "Mais tocadas", "Pasta SAMUSIC")
         )
         rows.forEachIndexed { index, labels ->
             val row = LinearLayout(this).apply {
@@ -1938,7 +1938,7 @@ class MainActivity : Activity() {
             }
             labels.forEach { label ->
                 val display = if (label == "Áudios do WhatsApp") "Áudios do\\nWhatsApp" else label
-                val selectedMode = if (label == "Últimas tocadas") "Pasta SAMUSIC" else label
+                val selectedMode = label
                 row.addView(makeFilterChip(display, libraryMode == selectedMode) {
                     libraryMode = selectedMode
                     selectedGenre = "Todos"
@@ -1946,7 +1946,7 @@ class MainActivity : Activity() {
                     selectedAlbum = "Todos"
                     selectedPlaylist = ""
                     if (::searchInput.isInitialized) searchInput.setText("")
-                    if (::listHeading.isInitialized) listHeading.text = if (label == "Últimas tocadas") "SAMUSIC" else label.uppercase()
+                    if (::listHeading.isInitialized) listHeading.text = if (label == "Pasta SAMUSIC") "SAMUSIC" else label.uppercase()
                     renderLibraryFilters()
                     when (label) {
                         "Playlists" -> showPlaylistPicker()
