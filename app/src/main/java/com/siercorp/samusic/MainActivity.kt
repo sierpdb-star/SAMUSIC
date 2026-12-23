@@ -672,6 +672,16 @@ class MainActivity : Activity() {
         content.addView(email, providerButtonParams())
         content.addView(password, providerButtonParams())
         content.addView(photoButton, providerButtonParams())
+        content.addView(neonAction("Já tenho conta? Entrar") {
+            val mail = email.text.toString().trim()
+            val pass = password.text.toString()
+            if (!android.util.Patterns.EMAIL_ADDRESS.matcher(mail).matches()) email.error = "Informe um e-mail válido"
+            else if (pass.isBlank()) password.error = "Informe sua senha"
+            else {
+                dialog.dismiss()
+                signInSamusicAccount(mail, pass)
+            }
+        }, providerButtonParams())
         content.addView(TextView(this).apply {
             text = if (prefs.getString("auth_access_token", null).isNullOrBlank()) "Você pode usar o SAMUSIC sem criar conta." else "Conta conectada ao SAMUSIC."
             textSize = 11f; setTextColor(0xFFBFA8CC.toInt()); setPadding(0, dp(8), 0, dp(4))
@@ -723,7 +733,7 @@ class MainActivity : Activity() {
             var message = "Não foi possível criar a conta."
             var success = false
             try {
-                val endpoint = URL("https://tpnpmfvplkkomzgkzivk.supabase.co/auth/v1/signup")
+                val endpoint = URL("https://tpnpmfvplkkomzgkzivk.supabase.co/auth/v1/signup?redirect_to=" + URLEncoder.encode("samusic://auth/callback", "UTF-8"))
                 val connection = (endpoint.openConnection() as HttpURLConnection).apply {
                     requestMethod = "POST"; connectTimeout = 15000; readTimeout = 15000
                     doOutput = true
@@ -763,6 +773,47 @@ class MainActivity : Activity() {
         }.start()
     }
 
+    private fun signInSamusicAccount(email: String, password: String) {
+        Thread {
+            var token = ""
+            var message = "Não foi possível entrar. Confira e-mail e senha."
+            try {
+                val endpoint = URL("https://tpnpmfvplkkomzgkzivk.supabase.co/auth/v1/token?grant_type=password")
+                val connection = (endpoint.openConnection() as HttpURLConnection).apply {
+                    requestMethod = "POST"; connectTimeout = 15000; readTimeout = 15000
+                    doOutput = true
+                    setRequestProperty("apikey", "sb_publishable_cSzrnPP48nytGtz0DDia-g_s5RFiGOc")
+                    setRequestProperty("Content-Type", "application/json")
+                    setRequestProperty("Accept", "application/json")
+                }
+                val body = JSONObject().put("email", email).put("password", password).toString()
+                connection.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
+                val code = connection.responseCode
+                val stream = if (code in 200..299) connection.inputStream else connection.errorStream
+                val response = stream?.bufferedReader()?.use { it.readText() }.orEmpty()
+                connection.disconnect()
+                val json = JSONObject(response.ifBlank { "{}" })
+                if (code in 200..299) {
+                    token = json.optString("access_token")
+                    val refresh = json.optString("refresh_token")
+                    prefs.edit().putString("auth_access_token", token).putString("auth_refresh_token", refresh)
+                        .putString("profile_email", email).apply()
+                    message = "Login realizado."
+                } else {
+                    message = json.optString("msg", json.optString("message", message))
+                }
+            } catch (_: Exception) {
+                message = "Falha de conexão. Verifique a internet e tente novamente."
+            }
+            val result = message
+            val access = token
+            runOnUiThread {
+                Toast.makeText(this, result, Toast.LENGTH_LONG).show()
+                if (access.isNotBlank()) loadSocialProfile(access)
+            }
+        }.start()
+    }
+
     private fun handleAuthCallback(callbackIntent: Intent?) {
         val callback = callbackIntent?.data ?: return
         if (callback.scheme != "samusic" || callback.host != "auth") return
@@ -779,7 +830,8 @@ class MainActivity : Activity() {
             Toast.makeText(this, error ?: "O login social não foi concluído. Confira se o provedor está habilitado.", Toast.LENGTH_LONG).show()
             return
         }
-        prefs.edit().putString("auth_access_token", token).apply()
+        prefs.edit().putString("auth_access_token", token)
+            .putString("auth_refresh_token", values["refresh_token"].orEmpty()).apply()
         loadSocialProfile(token)
     }
 
