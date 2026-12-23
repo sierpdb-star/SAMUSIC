@@ -672,13 +672,14 @@ class MainActivity : Activity() {
         content.addView(email, providerButtonParams())
         content.addView(password, providerButtonParams())
         content.addView(photoButton, providerButtonParams())
+        var profileDialog: AlertDialog? = null
         content.addView(neonAction("Já tenho conta? Entrar") {
             val mail = email.text.toString().trim()
             val pass = password.text.toString()
             if (!android.util.Patterns.EMAIL_ADDRESS.matcher(mail).matches()) email.error = "Informe um e-mail válido"
             else if (pass.isBlank()) password.error = "Informe sua senha"
             else {
-                dialog.dismiss()
+                profileDialog?.dismiss()
                 signInSamusicAccount(mail, pass)
             }
         }, providerButtonParams())
@@ -689,6 +690,7 @@ class MainActivity : Activity() {
         val scroll = ScrollView(this).apply { isFillViewport = false; addView(content) }
         val dialog = AlertDialog.Builder(this).setTitle("PERFIL")
             .setView(scroll).setNegativeButton("Cancelar", null).setPositiveButton("Salvar", null).create()
+        profileDialog = dialog
         dialog.setOnShowListener {
             dialog.window?.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(0xFF000000.toInt()))
             dialog.getButton(AlertDialog.BUTTON_POSITIVE)?.apply {
