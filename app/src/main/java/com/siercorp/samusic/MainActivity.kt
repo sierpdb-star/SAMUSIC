@@ -407,7 +407,11 @@ class MainActivity : Activity() {
         val deleted = mutableListOf<Pair<Uri, String>>()
         try {
             val cols = arrayOf(MediaStore.Audio.Media._ID, MediaStore.Audio.Media.TITLE)
-            contentResolver.query(media, cols, "${MediaStore.Audio.Media.IS_TRASHED}=1", null, null)?.use { c ->
+            val queryArgs = Bundle().apply {
+                putInt(MediaStore.QUERY_ARG_MATCH_TRASHED, MediaStore.MATCH_INCLUDE)
+                putString(ContentResolver.QUERY_ARG_SQL_SELECTION, "${MediaStore.Audio.Media.IS_TRASHED}=1")
+            }
+            contentResolver.query(media, cols, queryArgs, null)?.use { c ->
                 val id = c.getColumnIndexOrThrow(MediaStore.Audio.Media._ID)
                 val title = c.getColumnIndexOrThrow(MediaStore.Audio.Media.TITLE)
                 while (c.moveToNext()) deleted.add(ContentUris.withAppendedId(media, c.getLong(id)) to c.getString(title).orEmpty())
@@ -1712,7 +1716,12 @@ class MainActivity : Activity() {
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
         if (requestCode == requestCodeTrash) {
-            if (resultCode == RESULT_OK) loadTracks()
+            if (resultCode == RESULT_OK) {
+                Toast.makeText(this, "Operação da lixeira concluída.", Toast.LENGTH_SHORT).show()
+                loadTracks()
+            } else {
+                Toast.makeText(this, "Operação cancelada. A música não foi movida.", Toast.LENGTH_SHORT).show()
+            }
             return
         }
         if (resultCode != RESULT_OK || data == null) return
