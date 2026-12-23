@@ -50,6 +50,9 @@ data class Track(
 class MainActivity : Activity() {
     private var currentTrack: Track? = null
     private lateinit var list: LinearLayout
+    private lateinit var homeList: LinearLayout
+    private var libraryDialog: android.app.Dialog? = null
+    private var pagePlayerTitle: TextView? = null
     private lateinit var genreBar: LinearLayout
     private lateinit var folderBar: LinearLayout
     private lateinit var libraryBar: LinearLayout
@@ -243,6 +246,7 @@ class MainActivity : Activity() {
 
         listHeading = sectionHeading("MINHAS MÚSICAS")
         list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        homeList = list
         val scroll = ScrollView(this).apply {
             isFillViewport = false
             addView(list)
@@ -2099,6 +2103,123 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun openLibraryPage(label: String) {
+        libraryDialog?.dismiss()
+        val page = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16), dp(18), dp(16), dp(10))
+            setBackgroundColor(0xFF101018.toInt())
+        }
+        val pageHeader = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val back = TextView(this).apply {
+            text = "‹"
+            textSize = 34f
+            setTextColor(0xFFCE55FF.toInt())
+            setPadding(dp(4), 0, dp(18), 0)
+            setOnClickListener { libraryDialog?.dismiss() }
+        }
+        pageHeader.addView(back)
+        pageHeader.addView(TextView(this).apply {
+            text = if (label == "Pasta SAMUSIC") "PASTA SAMUSIC" else label.uppercase()
+            textSize = 19f
+            typeface = android.graphics.Typeface.DEFAULT_BOLD
+            setTextColor(0xFFF4E9FF.toInt())
+        }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        page.addView(pageHeader, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(48)))
+
+        val pageScroll = ScrollView(this).apply { isFillViewport = false }
+        val pageTracks = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        pageScroll.addView(pageTracks)
+        page.addView(pageScroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+
+        val fixedFooter = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(6), dp(8), dp(6), dp(8))
+            background = android.graphics.drawable.GradientDrawable().apply {
+                setColor(0xFF21182D.toInt())
+                setStroke(dp(1), 0xFFB64DFF.toInt())
+                cornerRadius = dp(14).toFloat()
+            }
+        }
+        val modeRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+        }
+        listOf("↻¹" to "1×", "∞" to "EVER", "↻" to "ALL", "⤮" to "ALEATÓRIO").forEach { (symbol, mode) ->
+            modeRow.addView(TextView(this).apply {
+                text = symbol
+                textSize = 23f
+                gravity = Gravity.CENTER
+                setTextColor(if (playbackMode == mode) 0xFFFFFFFF.toInt() else 0xFFD8C8E8.toInt())
+                setOnClickListener {
+                    if (mode == "ALEATÓRIO") {
+                        playbackMode = if (playbackMode == "ALEATÓRIO") "ALL" else "ALEATÓRIO"
+                        if (playbackMode == "ALEATÓRIO") playRandomFromCurrentList()
+                        else startService(Intent(this@MainActivity, PlaybackService::class.java)
+                            .setAction(PlaybackService.ACTION_SET_MODE).putExtra(PlaybackService.EXTRA_MODE, "ALL"))
+                    } else {
+                        playbackMode = mode
+                        startService(Intent(this@MainActivity, PlaybackService::class.java)
+                            .setAction(PlaybackService.ACTION_SET_MODE).putExtra(PlaybackService.EXTRA_MODE, mode))
+                    }
+                    prefs.edit().putString("playback_mode", playbackMode).apply()
+                    refreshPlaybackModeButtons()
+                    setTextColor(0xFFFFFFFF.toInt())
+                }
+            }, LinearLayout.LayoutParams(0, dp(38), 1f))
+        }
+        fixedFooter.addView(modeRow)
+        val playerRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        pagePlayerTitle = TextView(this).apply {
+            text = currentTrack?.let { "♫ ${it.title} — ${it.artist}" } ?: "♫ Escolha uma música"
+            textSize = 12f
+            maxLines = 1
+            setTextColor(0xFFF4E9FF.toInt())
+        }
+        playerRow.addView(pagePlayerTitle, LinearLayout.LayoutParams(0, dp(46), 1f))
+        listOf("⏮", "⏯", "⏭").forEachIndexed { index, symbol ->
+            playerRow.addView(TextView(this).apply {
+                text = symbol
+                textSize = 25f
+                gravity = Gravity.CENTER
+                setTextColor(0xFFCE55FF.toInt())
+                setPadding(dp(8), 0, dp(8), 0)
+                setOnClickListener {
+                    when (index) {
+                        0 -> playRelative(-1)
+                        1 -> togglePlayback()
+                        2 -> playRelative(1)
+                    }
+                }
+            }, LinearLayout.LayoutParams(dp(42), dp(46)))
+        }
+        fixedFooter.addView(playerRow)
+        page.addView(fixedFooter, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+            .apply { topMargin = dp(8) })
+
+        val dialog = android.app.Dialog(this)
+        dialog.setContentView(page)
+        dialog.window?.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(0xFF101018.toInt()))
+        dialog.window?.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+        dialog.setOnDismissListener {
+            list = homeList
+            pagePlayerTitle = null
+            libraryDialog = null
+            renderTracks()
+        }
+        list = pageTracks
+        libraryDialog = dialog
+        dialog.show()
+        dialog.window?.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+        renderTracks()
+    }
+
     private fun renderLibraryFilters() {
         if (!::libraryBar.isInitialized) return
         libraryBar.removeAllViews()
@@ -2127,6 +2248,7 @@ class MainActivity : Activity() {
                     if (::searchInput.isInitialized) searchInput.setText("")
                     if (::listHeading.isInitialized) listHeading.text = if (label == "Pasta SAMUSIC") "SAMUSIC" else label.uppercase()
                     renderLibraryFilters()
+                    openLibraryPage(label)
                     when (label) {
                         "Playlists" -> showPlaylistPicker()
                         "Artistas" -> showArtistPicker()
@@ -2689,6 +2811,7 @@ class MainActivity : Activity() {
         miniPanel.visibility = android.view.View.VISIBLE
         miniTitle.text = "Tocando: ${track.title}"
         miniArtist.text = track.artist
+        pagePlayerTitle?.text = "♫ ${track.title} — ${track.artist}"
         try {
             val retriever = MediaMetadataRetriever()
             retriever.setDataSource(this, track.uri)
