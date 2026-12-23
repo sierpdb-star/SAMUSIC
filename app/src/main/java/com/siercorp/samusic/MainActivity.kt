@@ -107,6 +107,8 @@ class MainActivity : Activity() {
     private val requestCodeTrash = 513
     private val requestCodeVideoFolder = 515
     private var pendingVideoUri: Uri? = null
+    private val selectedForTrash = linkedSetOf<String>()
+    private var selectionMode = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -380,6 +382,22 @@ class MainActivity : Activity() {
             setOnClickListener { action() }
         }
 
+    private fun renderSelectionToolbar() {
+        if (!selectionMode) return
+        val bar = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(dp(8), dp(8), dp(8), dp(8)); background = neonCard() }
+        bar.addView(TextView(this).apply { text = "${selectedForTrash.size} selecionada(s)"; setTextColor(0xFFFFFFFF.toInt()); textSize = 13f }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        bar.addView(TextView(this).apply { text = "Selecionar todas"; setTextColor(0xFFCE55FF.toInt()); setPadding(dp(5), dp(8), dp(5), dp(8)); setOnClickListener { if (selectedForTrash.size == visibleTracks.size) selectedForTrash.clear() else selectedForTrash.addAll(visibleTracks.map { it.uri.toString() }); renderTracks() } })
+        bar.addView(TextView(this).apply { text = "🗑 Excluir"; setTextColor(0xFFCE55FF.toInt()); setPadding(dp(5), dp(8), dp(5), dp(8)); setOnClickListener { val chosen = visibleTracks.filter { it.uri.toString() in selectedForTrash }; if (chosen.isNotEmpty()) confirmTrashTracks("${chosen.size} música(s) selecionada(s)", chosen.map { it.uri }); selectionMode = false; selectedForTrash.clear(); renderTracks() } })
+        bar.addView(TextView(this).apply { text = "✕"; setTextColor(0xFFFFFFFF.toInt()); setPadding(dp(8), dp(8), dp(5), dp(8)); setOnClickListener { selectionMode = false; selectedForTrash.clear(); renderTracks() } })
+        list.addView(bar)
+    }
+
+    private fun toggleTrackSelection(track: Track) {
+        selectionMode = true
+        val key = track.uri.toString()
+        if (!selectedForTrash.add(key)) selectedForTrash.remove(key)
+        renderTracks()
+    }
     private fun confirmTrashTracks(itemName: String, uris: List<Uri>) {
         if (uris.isEmpty()) return
         val card = TextView(this).apply {
@@ -2674,6 +2692,7 @@ class MainActivity : Activity() {
             return
         }
         visibleTracks = filtered.toMutableList()
+        renderSelectionToolbar()
         filtered.forEach { track ->
             val row = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
@@ -2697,8 +2716,10 @@ class MainActivity : Activity() {
                         if (tag == track.uri.toString()) setImageBitmap(bitmap)
                     }
                 }
-                setOnClickListener { play(track) }
+                setOnClickListener { if (selectionMode) toggleTrackSelection(track) else play(track) }
             }
+            row.setOnLongClickListener { toggleTrackSelection(track); true }
+            if (selectionMode) row.addView(TextView(this).apply { text = if (track.uri.toString() in selectedForTrash) "☑" else "□"; textSize = 22f; gravity = Gravity.CENTER; setTextColor(0xFFCE55FF.toInt()); setOnClickListener { toggleTrackSelection(track) } }, LinearLayout.LayoutParams(dp(34), dp(56)))
             row.addView(cover, LinearLayout.LayoutParams(dp(56), dp(56)))
             row.addView(TextView(this).apply {
                 text = track.title + "\\n" + displayedArtist(track)
@@ -2706,7 +2727,7 @@ class MainActivity : Activity() {
                 maxLines = 2
                 setTextColor(0xFFF4E9FF.toInt())
                 setPadding(dp(10), 0, dp(4), 0)
-                setOnClickListener { play(track) }
+                setOnClickListener { if (selectionMode) toggleTrackSelection(track) else play(track) }
             }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
             row.addView(TextView(this).apply {
                 text = if (track.uri.toString() in favorites) "★" else "☆"
