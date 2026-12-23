@@ -203,7 +203,9 @@ class MainActivity : Activity() {
                 .setPositiveButton("Entendi", null).create().also { dialog -> dialog.show(); dialog.window?.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(0xFF000000.toInt())); dialog.getButton(AlertDialog.BUTTON_POSITIVE)?.setTextColor(0xFFCE55FF.toInt()) }
         })
         actions.addView(topIcon(android.R.drawable.ic_menu_preferences, "Configurações") { showSettings() })
-        header.addView(actions)
+        val actionRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
+        actionRow.addView(topIcon(android.R.drawable.ic_menu_delete, "Lixeira") { showTrashBin() })
+        actionRow.addView(actions, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         nowPlaying = TextView(this).apply {
             text = "Escolha uma música para começar"
             textSize = 13f
@@ -260,6 +262,7 @@ class MainActivity : Activity() {
 
         root.addView(brandHeader)
         root.addView(header)
+        root.addView(actionRow)
         root.addView(nowPlaying)
         playbackModeBar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -397,6 +400,25 @@ class MainActivity : Activity() {
         val key = track.uri.toString()
         if (!selectedForTrash.add(key)) selectedForTrash.remove(key)
         renderTracks()
+    }
+    private fun showTrashBin() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) { settingsDialog("Lixeira", "A lixeira do Android exige Android 11 ou superior."); return }
+        val media = MediaStore.Audio.Media.getContentUri(MediaStore.VOLUME_EXTERNAL)
+        val deleted = mutableListOf<Pair<Uri, String>>()
+        try {
+            val cols = arrayOf(MediaStore.Audio.Media._ID, MediaStore.Audio.Media.TITLE)
+            contentResolver.query(media, cols, "${MediaStore.Audio.Media.IS_TRASHED}=1", null, null)?.use { c ->
+                val id = c.getColumnIndexOrThrow(MediaStore.Audio.Media._ID)
+                val title = c.getColumnIndexOrThrow(MediaStore.Audio.Media.TITLE)
+                while (c.moveToNext()) deleted.add(ContentUris.withAppendedId(media, c.getLong(id)) to c.getString(title).orEmpty())
+            }
+        } catch (e: Exception) { Toast.makeText(this, "Erro ao abrir lixeira: ${e.message}", Toast.LENGTH_LONG).show(); return }
+        if (deleted.isEmpty()) { settingsDialog("Lixeira", "Nenhuma música excluída disponível para restauração."); return }
+        AlertDialog.Builder(this).setTitle("Lixeira • ${deleted.size} música(s)")
+            .setItems(deleted.map { it.second.ifBlank { "Música sem título" } + "  •  Restaurar" }.toTypedArray()) { _, which ->
+                try { val req = MediaStore.createTrashRequest(contentResolver, listOf(deleted[which].first), false); startIntentSenderForResult(req.intentSender, requestCodeTrash, null, 0, 0, 0) }
+                catch (e: Exception) { Toast.makeText(this, "Não foi possível restaurar: ${e.message}", Toast.LENGTH_LONG).show() }
+            }.setNegativeButton("Fechar", null).show().apply { window?.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(0xFF000000.toInt())) }
     }
     private fun confirmTrashTracks(itemName: String, uris: List<Uri>) {
         if (uris.isEmpty()) return
