@@ -343,7 +343,7 @@ class PlaybackService : MediaBrowserService() {
     private fun removeTracksFromQueue(removedUris: Set<String>) {
         if (removedUris.isEmpty() || uris.isEmpty()) return
         val currentUri = uris.getOrNull(index)
-        if (currentUri in removedUris) {
+        if (currentUri != null && currentUri in removedUris) {
             uris.clear()
             titles.clear()
             artists.clear()
