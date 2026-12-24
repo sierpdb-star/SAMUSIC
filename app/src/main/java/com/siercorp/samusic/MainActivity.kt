@@ -406,27 +406,134 @@ class MainActivity : Activity() {
         renderTracks()
     }
     private fun showTrashBin() {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) { settingsDialog("Lixeira", "A lixeira do Android exige Android 11 ou superior."); return }
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
+            settingsDialog("Lixeira", "A lixeira do Android exige Android 11 ou superior.")
+            return
+        }
+        data class DeletedAudio(val uri: Uri, val title: String, val expiresAtSeconds: Long?)
         val media = MediaStore.Audio.Media.getContentUri(MediaStore.VOLUME_EXTERNAL)
-        val deleted = mutableListOf<Pair<Uri, String>>()
+        val deleted = mutableListOf<DeletedAudio>()
         try {
-            val cols = arrayOf(MediaStore.Audio.Media._ID, MediaStore.Audio.Media.TITLE)
+            val cols = arrayOf(
+                MediaStore.Audio.Media._ID,
+                MediaStore.Audio.Media.TITLE,
+                MediaStore.MediaColumns.DATE_EXPIRES
+            )
             val queryArgs = Bundle().apply {
                 putInt(MediaStore.QUERY_ARG_MATCH_TRASHED, MediaStore.MATCH_INCLUDE)
                 putString(ContentResolver.QUERY_ARG_SQL_SELECTION, "${MediaStore.Audio.Media.IS_TRASHED}=1")
+                putString(ContentResolver.QUERY_ARG_SQL_SORT_ORDER, "${MediaStore.MediaColumns.DATE_EXPIRES} ASC")
             }
             contentResolver.query(media, cols, queryArgs, null)?.use { c ->
                 val id = c.getColumnIndexOrThrow(MediaStore.Audio.Media._ID)
                 val title = c.getColumnIndexOrThrow(MediaStore.Audio.Media.TITLE)
-                while (c.moveToNext()) deleted.add(ContentUris.withAppendedId(media, c.getLong(id)) to c.getString(title).orEmpty())
+                val expires = c.getColumnIndex(MediaStore.MediaColumns.DATE_EXPIRES)
+                while (c.moveToNext()) {
+                    val expiresAt = if (expires >= 0 && !c.isNull(expires)) c.getLong(expires).takeIf { it > 0L } else null
+                    deleted.add(
+                        DeletedAudio(
+                            ContentUris.withAppendedId(media, c.getLong(id)),
+                            c.getString(title).orEmpty(),
+                            expiresAt
+                        )
+                    )
+                }
             }
-        } catch (e: Exception) { Toast.makeText(this, "Erro ao abrir lixeira: ${e.message}", Toast.LENGTH_LONG).show(); return }
-        if (deleted.isEmpty()) { settingsDialog("Lixeira", "Nenhuma música excluída disponível para restauração."); return }
-        AlertDialog.Builder(this).setTitle("Lixeira • ${deleted.size} música(s)")
-            .setItems(deleted.map { it.second.ifBlank { "Música sem título" } + "  •  Restaurar" }.toTypedArray()) { _, which ->
-                try { val req = MediaStore.createTrashRequest(contentResolver, listOf(deleted[which].first), false); startIntentSenderForResult(req.intentSender, requestCodeTrash, null, 0, 0, 0) }
-                catch (e: Exception) { Toast.makeText(this, "Não foi possível restaurar: ${e.message}", Toast.LENGTH_LONG).show() }
-            }.setNegativeButton("Fechar", null).show().apply { window?.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(0xFF000000.toInt())) }
+        } catch (e: Exception) {
+            Toast.makeText(this, "Erro ao abrir lixeira: ${e.message}", Toast.LENGTH_LONG).show()
+            return
+        }
+        if (deleted.isEmpty()) {
+            settingsDialog("Lixeira", "Nenhum áudio excluído disponível para restauração.")
+            return
+        }
+
+        val content = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(14), dp(8), dp(14), dp(8))
+            setBackgroundColor(0xFF000000.toInt())
+        }
+        content.addView(TextView(this).apply {
+            text = "Os áudios permanecem na lixeira por até 30 dias. Você pode restaurar ou excluir definitivamente antes disso."
+            textSize = 12f
+            setTextColor(0xFFBFA9D2.toInt())
+            setPadding(dp(4), dp(4), dp(4), dp(12))
+        })
+
+        val dialog = AlertDialog.Builder(this)
+            .setTitle("Lixeira • ${deleted.size} áudio(s)")
+            .setView(ScrollView(this).apply { setBackgroundColor(0xFF000000.toInt()); addView(content) })
+            .setNegativeButton("Fechar", null)
+            .create()
+
+        deleted.forEach { item ->
+            val card = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(12), dp(10), dp(12), dp(10))
+                background = neonCard()
+            }
+            card.addView(TextView(this).apply {
+                text = item.title.ifBlank { "Áudio sem título" }
+                textSize = 14f
+                setTextColor(0xFFF4E9FF.toInt())
+                maxLines = 2
+            })
+            val remainingText = when {
+                item.expiresAtSeconds == null -> "Prazo de exclusão controlado pelo Android"
+                else -> {
+                    val millisLeft = item.expiresAtSeconds * 1000L - System.currentTimeMillis()
+                    val daysLeft = kotlin.math.ceil(millisLeft.coerceAtLeast(0L) / 86_400_000.0).toInt()
+                    if (daysLeft <= 0) "Prazo encerrado • aguardando limpeza do Android"
+                    else "Exclusão definitiva em ${daysLeft} dia(s)"
+                }
+            }
+            card.addView(TextView(this).apply {
+                text = remainingText
+                textSize = 12f
+                setTextColor(0xFFCE8BFF.toInt())
+                setPadding(0, dp(5), 0, dp(8))
+            })
+            val actions = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.END or Gravity.CENTER_VERTICAL
+            }
+            actions.addView(TextView(this).apply {
+                text = "Restaurar"
+                textSize = 13f
+                setTextColor(0xFF72D99A.toInt())
+                setPadding(dp(10), dp(8), dp(10), dp(8))
+                setOnClickListener {
+                    try {
+                        val request = MediaStore.createTrashRequest(contentResolver, listOf(item.uri), false)
+                        startIntentSenderForResult(request.intentSender, requestCodeTrash, null, 0, 0, 0)
+                        dialog.dismiss()
+                    } catch (e: Exception) {
+                        Toast.makeText(this@MainActivity, "Não foi possível restaurar: ${e.message}", Toast.LENGTH_LONG).show()
+                    }
+                }
+            })
+            actions.addView(TextView(this).apply {
+                text = "Excluir definitivamente"
+                textSize = 12f
+                setTextColor(0xFFFF7777.toInt())
+                setPadding(dp(8), dp(8), dp(2), dp(8))
+                setOnClickListener {
+                    try {
+                        val request = MediaStore.createDeleteRequest(contentResolver, listOf(item.uri))
+                        startIntentSenderForResult(request.intentSender, requestCodeTrash, null, 0, 0, 0)
+                        dialog.dismiss()
+                    } catch (e: Exception) {
+                        Toast.makeText(this@MainActivity, "Não foi possível excluir definitivamente: ${e.message}", Toast.LENGTH_LONG).show()
+                    }
+                }
+            })
+            card.addView(actions)
+            content.addView(card, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                bottomMargin = dp(8)
+            })
+        }
+        dialog.show()
+        dialog.window?.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(0xFF000000.toInt()))
     }
     private fun confirmTrashTracks(itemName: String, uris: List<Uri>) {
         if (uris.isEmpty()) return
