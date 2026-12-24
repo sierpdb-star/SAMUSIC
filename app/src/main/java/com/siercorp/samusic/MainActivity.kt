@@ -112,6 +112,8 @@ class MainActivity : Activity() {
     private var pendingVideoUri: Uri? = null
     private val selectedForTrash = linkedSetOf<String>()
     private var selectionMode = false
+    private var pendingTrashUris = emptyList<String>()
+    private var pendingTrashBinRefresh = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -266,6 +268,9 @@ class MainActivity : Activity() {
         root.addView(brandHeader)
         root.addView(header)
         root.addView(actionRow)
+        root.addView(searchInput, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        ).apply { topMargin = dp(6) })
         root.addView(nowPlaying)
         playbackModeBar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -314,9 +319,6 @@ class MainActivity : Activity() {
         root.addView(importRow)
         root.addView(libraryHeading)
         root.addView(libraryBar, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-        root.addView(searchInput, LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
-        ).apply { topMargin = 14 })
         root.addView(genreHeadingRow)
         root.addView(genreScroll)
         root.addView(listHeading)
@@ -463,7 +465,7 @@ class MainActivity : Activity() {
         val dialog = AlertDialog.Builder(this)
             .setTitle("Lixeira • ${deleted.size} áudio(s)")
             .setView(ScrollView(this).apply { setBackgroundColor(0xFF000000.toInt()); addView(content) })
-            .setNegativeButton("Fechar", null)
+            .setNegativeButton("Sair da lixeira", null)
             .create()
 
         deleted.forEach { item ->
@@ -505,8 +507,8 @@ class MainActivity : Activity() {
                 setOnClickListener {
                     try {
                         val request = MediaStore.createTrashRequest(contentResolver, listOf(item.uri), false)
+                        pendingTrashBinRefresh = true
                         startIntentSenderForResult(request.intentSender, requestCodeTrash, null, 0, 0, 0)
-                        dialog.dismiss()
                     } catch (e: Exception) {
                         Toast.makeText(this@MainActivity, "Não foi possível restaurar: ${e.message}", Toast.LENGTH_LONG).show()
                     }
@@ -520,8 +522,8 @@ class MainActivity : Activity() {
                 setOnClickListener {
                     try {
                         val request = MediaStore.createDeleteRequest(contentResolver, listOf(item.uri))
+                        pendingTrashBinRefresh = true
                         startIntentSenderForResult(request.intentSender, requestCodeTrash, null, 0, 0, 0)
-                        dialog.dismiss()
                     } catch (e: Exception) {
                         Toast.makeText(this@MainActivity, "Não foi possível excluir definitivamente: ${e.message}", Toast.LENGTH_LONG).show()
                     }
@@ -578,6 +580,7 @@ class MainActivity : Activity() {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                     try {
                         val request = MediaStore.createTrashRequest(contentResolver, uris.distinct(), true)
+                        pendingTrashUris = uris.distinct().map { it.toString() }
                         startIntentSenderForResult(request.intentSender, requestCodeTrash, null, 0, 0, 0)
                         dialog.dismiss()
                     } catch (error: Exception) {
@@ -2429,6 +2432,7 @@ class MainActivity : Activity() {
                     selectedArtist = "Todos"
                     selectedAlbum = "Todos"
                     selectedPlaylist = ""
+                    selectedFolder = "Todas as músicas"
                     if (::searchInput.isInitialized) searchInput.setText("")
                     if (::listHeading.isInitialized) listHeading.text = if (label == "Pasta SAMUSIC") "SAMUSIC" else label.uppercase()
                     renderLibraryFilters()
@@ -2794,8 +2798,9 @@ class MainActivity : Activity() {
     private fun renderTracks() {
         if (!::list.isInitialized) return
         list.removeAllViews()
-        val query = (if (list !== homeList) pageSearchInput?.text?.toString() else null)
-            ?.trim() ?: if (::searchInput.isInitialized) searchInput.text.toString().trim() else ""
+        val query = ((if (list !== homeList) pageSearchInput?.text?.toString() else null)
+            ?: if (::searchInput.isInitialized) searchInput.text.toString() else "").trim()
+        val normalizedQuery = normalizeMusicText(query)
         val favorites = prefs.getStringSet("favorites", emptySet()).orEmpty()
         val playCounts = JSONObject(prefs.getString("play_counts", "{}") ?: "{}")
         val history = org.json.JSONArray(prefs.getString("history", "[]") ?: "[]")
@@ -2832,11 +2837,12 @@ class MainActivity : Activity() {
                 (libraryMode != "Artistas" || matchesArtist) &&
                 (libraryMode != "Álbuns" || matchesAlbum) &&
                 (libraryMode == "Favoritos" || libraryMode == "Mais tocadas" || libraryMode == "Pasta SAMUSIC" || libraryMode == "Artistas" || libraryMode == "Álbuns" || (matchesArtist && matchesAlbum)) && (
-                query.isBlank() ||
-                    track.title.contains(query, ignoreCase = true) ||
-                    track.artist.contains(query, ignoreCase = true) ||
-                    effectiveGenres(track).any { it.contains(query, ignoreCase = true) } ||
-                    track.folder.contains(query, ignoreCase = true)
+                normalizedQuery.isBlank() ||
+                    normalizeMusicText(track.title).contains(normalizedQuery) ||
+                    normalizeMusicText(displayedArtist(track)).contains(normalizedQuery) ||
+                    normalizeMusicText(track.album).contains(normalizedQuery) ||
+                    effectiveGenres(track).any { normalizeMusicText(it).contains(normalizedQuery) } ||
+                    normalizeMusicText(track.folder).contains(normalizedQuery)
                 )
         }
         val filtered = when (libraryMode) {
@@ -2846,6 +2852,7 @@ class MainActivity : Activity() {
                     .thenBy { historyOrder[it.uri.toString()] ?: Int.MAX_VALUE })
             else -> filteredBase
         }
+        visibleTracks = filtered.toMutableList()
         if (filtered.isEmpty()) {
             list.addView(TextView(this).apply {
                 text = if (tracks.isEmpty()) "Nenhuma música encontrada no aparelho."
@@ -2855,7 +2862,6 @@ class MainActivity : Activity() {
             })
             return
         }
-        visibleTracks = filtered.toMutableList()
         renderSelectionToolbar()
         filtered.forEach { track ->
             val row = LinearLayout(this).apply {
@@ -3035,6 +3041,35 @@ class MainActivity : Activity() {
         val currentIndex = tracks.indexOfFirst { it.id == currentTrack?.id }
         val nextIndex = if (currentIndex < 0) 0 else (currentIndex + direction + tracks.size) % tracks.size
         play(tracks[nextIndex])
+    }
+
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode != requestCodeTrash) return
+        if (resultCode == RESULT_OK) {
+            if (pendingTrashUris.isNotEmpty()) {
+                val removed = ArrayList(pendingTrashUris)
+                startService(Intent(this, PlaybackService::class.java).apply {
+                    action = PlaybackService.ACTION_REMOVE_TRACKS
+                    putStringArrayListExtra(PlaybackService.EXTRA_REMOVE_URIS, removed)
+                })
+                if (currentTrack?.uri?.toString() in pendingTrashUris) {
+                    currentTrack = null
+                    miniPanel.visibility = android.view.View.GONE
+                    nowPlaying.text = "Escolha uma música para começar"
+                    pagePlayerTitle?.text = "♫ Escolha uma música"
+                }
+                pendingTrashUris = emptyList()
+                loadTracks()
+            }
+            if (pendingTrashBinRefresh) {
+                pendingTrashBinRefresh = false
+                showTrashBin()
+            }
+        } else {
+            pendingTrashUris = emptyList()
+            pendingTrashBinRefresh = false
+        }
     }
 
     override fun onDestroy() {
