@@ -41,6 +41,8 @@ class PlaybackService : MediaBrowserService() {
         const val EXTRA_MODE = "playback_mode"
         const val ACTION_SET_MODE = "com.siercorp.samusic.SET_MODE"
         const val ACTION_RANDOM = "com.siercorp.samusic.RANDOM"
+        const val ACTION_REMOVE_TRACKS = "com.siercorp.samusic.REMOVE_TRACKS"
+        const val EXTRA_REMOVE_URIS = "remove_track_uris"
         private const val CHANNEL_ID = "samusic_playback"
         private const val NOTIFICATION_ID = 3107
         private const val ROOT_ID = "samusic_root"
@@ -217,6 +219,9 @@ class PlaybackService : MediaBrowserService() {
             }
             ACTION_NEXT -> skip(1)
             ACTION_PREVIOUS -> skip(-1)
+            ACTION_REMOVE_TRACKS -> removeTracksFromQueue(
+                intent.getStringArrayListExtra(EXTRA_REMOVE_URIS)?.toSet().orEmpty()
+            )
         }
         return START_NOT_STICKY
     }
@@ -333,6 +338,38 @@ class PlaybackService : MediaBrowserService() {
         index = order[orderPosition]
         repeatOneCount = 0
         playCurrent()
+    }
+
+    private fun removeTracksFromQueue(removedUris: Set<String>) {
+        if (removedUris.isEmpty() || uris.isEmpty()) return
+        val currentUri = uris.getOrNull(index)
+        if (currentUri in removedUris) {
+            uris.clear()
+            titles.clear()
+            artists.clear()
+            order.clear()
+            index = 0
+            stopPlayback()
+            return
+        }
+        val keptIndices = uris.indices.filter { uris[it] !in removedUris }
+        if (keptIndices.isEmpty()) {
+            uris.clear()
+            titles.clear()
+            artists.clear()
+            order.clear()
+            index = 0
+            stopPlayback()
+            return
+        }
+        val currentOldIndex = index
+        uris = ArrayList(keptIndices.map { uris[it] })
+        titles = ArrayList(keptIndices.map { titles.getOrElse(it) { "Faixa sem título" } })
+        artists = ArrayList(keptIndices.map { artists.getOrElse(it) { "Artista desconhecido" } })
+        index = keptIndices.indexOf(currentOldIndex).coerceAtLeast(0)
+        rebuildOrder()
+        updateSession(if (player?.isPlaying == true) PlaybackState.STATE_PLAYING else PlaybackState.STATE_PAUSED)
+        updateNotification()
     }
 
     private fun stopPlayback() {
