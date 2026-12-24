@@ -54,6 +54,8 @@ class MainActivity : Activity() {
     private lateinit var homeList: LinearLayout
     private var libraryDialog: android.app.Dialog? = null
     private var pagePlayerTitle: TextView? = null
+    private var pageSearchInput: EditText? = null
+    private val pageModeButtons = mutableListOf<TextView>()
     private lateinit var genreBar: LinearLayout
     private lateinit var folderBar: LinearLayout
     private lateinit var libraryBar: LinearLayout
@@ -356,16 +358,17 @@ class MainActivity : Activity() {
 
     private fun refreshPlaybackModeButtons() {
         if (!::playbackModeBar.isInitialized) return
-        for (i in 0 until playbackModeBar.childCount) {
-            val button = playbackModeBar.getChildAt(i) as? TextView ?: continue
+        fun style(button: TextView) {
             val selected = button.tag?.toString() == playbackMode
             button.setTextColor(if (selected) 0xFFFFFFFF.toInt() else 0xFFB99ACF.toInt())
             button.background = android.graphics.drawable.GradientDrawable().apply {
-                setColor(if (selected) 0xFF7040A0.toInt() else 0x00191321)
+                setColor(if (selected) 0xFF8A22D6.toInt() else 0x00191321)
                 cornerRadius = dp(9).toFloat()
-                setStroke(dp(if (selected) 2 else 0), 0xFFB64DFF.toInt())
+                setStroke(dp(if (selected) 2 else 1), 0xFFB64DFF.toInt())
             }
         }
+        for (i in 0 until playbackModeBar.childCount) (playbackModeBar.getChildAt(i) as? TextView)?.let(::style)
+        pageModeButtons.forEach(::style)
     }
 
     private fun dp(value: Int): Int = (resources.displayMetrics.density * value).toInt()
@@ -2183,6 +2186,21 @@ class MainActivity : Activity() {
             setTextColor(0xFFF4E9FF.toInt())
         }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         page.addView(pageHeader, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(48)))
+        pageSearchInput = EditText(this).apply {
+            hint = "⌕  Pesquisar nesta pasta"
+            setSingleLine(true)
+            textSize = 15f
+            setTextColor(0xFFFFFFFF.toInt())
+            setHintTextColor(0xFFB99ACF.toInt())
+            setPadding(dp(12), dp(8), dp(12), dp(8))
+            setBackground(neonCard())
+            addTextChangedListener(object : android.text.TextWatcher {
+                override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+                override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) { renderTracks() }
+                override fun afterTextChanged(s: android.text.Editable?) {}
+            })
+        }
+        page.addView(pageSearchInput, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(48)).apply { bottomMargin = dp(8) })
 
         val pageScroll = ScrollView(this).apply { isFillViewport = false }
         val pageTracks = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
@@ -2202,12 +2220,13 @@ class MainActivity : Activity() {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
         }
+        pageModeButtons.clear()
         listOf("↻¹" to "1×", "∞" to "EVER", "↻" to "ALL", "⤮" to "ALEATÓRIO").forEach { (symbol, mode) ->
-            modeRow.addView(TextView(this).apply {
+            val modeButton = TextView(this).apply {
                 text = symbol
+                tag = mode
                 textSize = 23f
                 gravity = Gravity.CENTER
-                setTextColor(if (playbackMode == mode) 0xFFFFFFFF.toInt() else 0xFFD8C8E8.toInt())
                 setOnClickListener {
                     if (mode == "ALEATÓRIO") {
                         playbackMode = if (playbackMode == "ALEATÓRIO") "ALL" else "ALEATÓRIO"
@@ -2221,10 +2240,12 @@ class MainActivity : Activity() {
                     }
                     prefs.edit().putString("playback_mode", playbackMode).apply()
                     refreshPlaybackModeButtons()
-                    setTextColor(0xFFFFFFFF.toInt())
                 }
-            }, LinearLayout.LayoutParams(0, dp(38), 1f))
+            }
+            pageModeButtons.add(modeButton)
+            modeRow.addView(modeButton, LinearLayout.LayoutParams(0, dp(38), 1f))
         }
+        refreshPlaybackModeButtons()
         fixedFooter.addView(modeRow)
         val playerRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -2264,6 +2285,8 @@ class MainActivity : Activity() {
         dialog.setOnDismissListener {
             list = homeList
             pagePlayerTitle = null
+            pageSearchInput = null
+            pageModeButtons.clear()
             libraryDialog = null
             renderTracks()
         }
@@ -2535,7 +2558,7 @@ class MainActivity : Activity() {
                 libraryMode="Todas as músicas"
                 renderFolderFilters()
                 renderGenreFilters()
-                renderTracks()
+                openLibraryPage(name)
             }
             if(custom&&which==1){
                 val input=neonInput("Novo nome").apply{setText(name)}
@@ -2664,7 +2687,8 @@ class MainActivity : Activity() {
     private fun renderTracks() {
         if (!::list.isInitialized) return
         list.removeAllViews()
-        val query = if (::searchInput.isInitialized) searchInput.text.toString().trim() else ""
+        val query = (if (list !== homeList) pageSearchInput?.text?.toString() else null)
+            ?.trim() ?: if (::searchInput.isInitialized) searchInput.text.toString().trim() else ""
         val favorites = prefs.getStringSet("favorites", emptySet()).orEmpty()
         val playCounts = JSONObject(prefs.getString("play_counts", "{}") ?: "{}")
         val history = org.json.JSONArray(prefs.getString("history", "[]") ?: "[]")
@@ -2695,7 +2719,8 @@ class MainActivity : Activity() {
             }
             val matchesArtist = selectedArtist == "Todos" || track.artist.contains(selectedArtist, ignoreCase = true)
             val matchesAlbum = selectedAlbum == "Todos" || track.album.equals(selectedAlbum, ignoreCase = true)
-            inLibraryMode &&
+            val matchesFolder = selectedFolder == "Todas as músicas" || effectiveFolder(track) == selectedFolder || track.folder == selectedFolder
+            inLibraryMode && matchesFolder &&
                 (libraryMode == "Favoritos" || libraryMode == "Mais tocadas" || libraryMode == "Pasta SAMUSIC" || matchesGenre) &&
                 (libraryMode != "Artistas" || matchesArtist) &&
                 (libraryMode != "Álbuns" || matchesAlbum) &&
