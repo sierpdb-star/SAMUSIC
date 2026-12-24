@@ -3051,7 +3051,7 @@ class MainActivity : Activity() {
                     action = PlaybackService.ACTION_REMOVE_TRACKS
                     putStringArrayListExtra(PlaybackService.EXTRA_REMOVE_URIS, removed)
                 })
-                if (currentTrack?.uri?.toString() in pendingTrashUris) {
+                if (currentTrack?.uri?.toString()?.let { it in pendingTrashUris } == true) {
                     currentTrack = null
                     miniPanel.visibility = android.view.View.GONE
                     nowPlaying.text = "Escolha uma música para começar"
