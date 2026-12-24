@@ -114,6 +114,7 @@ class MainActivity : Activity() {
     private var selectionMode = false
     private var pendingTrashUris = emptyList<String>()
     private var pendingTrashBinRefresh = false
+    private var trashDialog: AlertDialog? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -445,18 +446,13 @@ class MainActivity : Activity() {
             Toast.makeText(this, "Erro ao abrir lixeira: ${e.message}", Toast.LENGTH_LONG).show()
             return
         }
-        if (deleted.isEmpty()) {
-            settingsDialog("Lixeira", "Nenhum áudio excluído disponível para restauração.")
-            return
-        }
-
         val content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(14), dp(8), dp(14), dp(8))
             setBackgroundColor(0xFF000000.toInt())
         }
         content.addView(TextView(this).apply {
-            text = "Os áudios permanecem na lixeira por até 30 dias. Você pode restaurar ou excluir definitivamente antes disso."
+            text = if (deleted.isEmpty()) "A lixeira está vazia." else "Os áudios permanecem na lixeira por até 30 dias. Você pode restaurar ou excluir definitivamente antes disso."
             textSize = 12f
             setTextColor(0xFFBFA9D2.toInt())
             setPadding(dp(4), dp(4), dp(4), dp(12))
@@ -534,6 +530,8 @@ class MainActivity : Activity() {
                 bottomMargin = dp(8)
             })
         }
+        trashDialog = dialog
+        dialog.setOnDismissListener { if (trashDialog === dialog) trashDialog = null }
         dialog.show()
         dialog.window?.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(0xFF000000.toInt()))
     }
@@ -3064,6 +3062,7 @@ class MainActivity : Activity() {
             }
             if (pendingTrashBinRefresh) {
                 pendingTrashBinRefresh = false
+                trashDialog?.dismiss()
                 showTrashBin()
             }
         } else {
