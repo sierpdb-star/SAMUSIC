@@ -397,9 +397,160 @@ class MainActivity : Activity() {
         val bar = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(dp(8), dp(8), dp(8), dp(8)); background = neonCard() }
         bar.addView(TextView(this).apply { text = "${selectedForTrash.size} selecionada(s)"; setTextColor(0xFFFFFFFF.toInt()); textSize = 13f }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         bar.addView(TextView(this).apply { text = "Selecionar todas"; setTextColor(0xFFCE55FF.toInt()); setPadding(dp(5), dp(8), dp(5), dp(8)); setOnClickListener { if (selectedForTrash.size == visibleTracks.size) selectedForTrash.clear() else selectedForTrash.addAll(visibleTracks.map { it.uri.toString() }); renderTracks() } })
+        bar.addView(TextView(this).apply {
+            text = "☁ Enviar"
+            setTextColor(if (selectedForTrash.isEmpty()) 0xFF766080.toInt() else 0xFFCE55FF.toInt())
+            setPadding(dp(7), dp(8), dp(7), dp(8))
+            setOnClickListener {
+                val chosen = visibleTracks.filter { it.uri.toString() in selectedForTrash }
+                if (chosen.isNotEmpty()) uploadSelectedTracksToCloud(chosen)
+            }
+        })
         bar.addView(TextView(this).apply { text = "🗑 Excluir"; setTextColor(0xFFCE55FF.toInt()); setPadding(dp(5), dp(8), dp(5), dp(8)); setOnClickListener { val chosen = visibleTracks.filter { it.uri.toString() in selectedForTrash }; if (chosen.isNotEmpty()) confirmTrashTracks("${chosen.size} música(s) selecionada(s)", chosen.map { it.uri }); selectionMode = false; selectedForTrash.clear(); renderTracks() } })
         bar.addView(TextView(this).apply { text = "✕"; setTextColor(0xFFFFFFFF.toInt()); setPadding(dp(8), dp(8), dp(5), dp(8)); setOnClickListener { selectionMode = false; selectedForTrash.clear(); renderTracks() } })
         list.addView(bar)
+    }
+
+    private fun uploadSelectedTracksToCloud(chosen: List<Track>) {
+        val token = prefs.getString("auth_access_token", null).orEmpty()
+        if (token.isBlank()) {
+            Toast.makeText(this, "Conecte sua conta SAMUSIC antes de enviar músicas para a nuvem.", Toast.LENGTH_LONG).show()
+            showProfileSettings()
+            return
+        }
+        val progress = android.app.ProgressDialog(this).apply {
+            setTitle("Enviando para a nuvem")
+            setMessage("Preparando envio...")
+            setProgressStyle(android.app.ProgressDialog.STYLE_HORIZONTAL)
+            max = chosen.size
+            progress = 0
+            setCancelable(false)
+            show()
+        }
+        Thread {
+            var userId = ""
+            var sent = 0
+            val failures = mutableListOf<String>()
+            try {
+                val userConnection = (URL("https://tpnpmfvplkkomzgkzivk.supabase.co/auth/v1/user").openConnection() as HttpURLConnection).apply {
+                    requestMethod = "GET"
+                    connectTimeout = 15000
+                    readTimeout = 15000
+                    setRequestProperty("apikey", "sb_publishable_cSzrnPP48nytGtz0DDia-g_s5RFiGOc")
+                    setRequestProperty("Authorization", "Bearer $token")
+                }
+                val userCode = userConnection.responseCode
+                val userBody = (if (userCode in 200..299) userConnection.inputStream else userConnection.errorStream)
+                    ?.bufferedReader()?.use { it.readText() }.orEmpty()
+                userConnection.disconnect()
+                if (userCode !in 200..299) throw Exception("Sua sessão expirou. Entre novamente na conta SAMUSIC.")
+                userId = JSONObject(userBody).optString("id")
+                if (userId.isBlank()) throw Exception("Não foi possível identificar sua conta.")
+            } catch (e: Exception) {
+                runOnUiThread {
+                    progress.dismiss()
+                    Toast.makeText(this, e.message ?: "Falha ao validar a conta.", Toast.LENGTH_LONG).show()
+                }
+                return@Thread
+            }
+
+            chosen.forEachIndexed { index, track ->
+                runOnUiThread {
+                    progress.message = "Enviando ${index + 1} de ${chosen.size}: ${track.title}"
+                }
+                var objectPath = ""
+                try {
+                    val displayName = queryDisplayName(track.uri)
+                    val safeName = displayName.substringAfterLast('/').replace(Regex("[^A-Za-z0-9._-]"), "_").take(100)
+                        .ifBlank { "audio_${track.id}.mp3" }
+                    objectPath = "$userId/${java.util.UUID.randomUUID()}_$safeName"
+                    val mime = contentResolver.getType(track.uri)?.takeIf { it.startsWith("audio/") } ?: "audio/mpeg"
+                    val length = try { contentResolver.openAssetFileDescriptor(track.uri, "r")?.use { it.length } ?: -1L } catch (_: Exception) { -1L }
+                    val uploadUrl = "https://tpnpmfvplkkomzgkzivk.supabase.co/storage/v1/object/samusic-user-library/" +
+                        objectPath.split("/").joinToString("/") { URLEncoder.encode(it, "UTF-8").replace("+", "%20") }
+                    val upload = (URL(uploadUrl).openConnection() as HttpURLConnection).apply {
+                        requestMethod = "POST"
+                        connectTimeout = 20000
+                        readTimeout = 120000
+                        doOutput = true
+                        setRequestProperty("apikey", "sb_publishable_cSzrnPP48nytGtz0DDia-g_s5RFiGOc")
+                        setRequestProperty("Authorization", "Bearer $token")
+                        setRequestProperty("Content-Type", mime)
+                        setRequestProperty("x-upsert", "false")
+                        if (length > 0L) setFixedLengthStreamingMode(length) else setChunkedStreamingMode(64 * 1024)
+                    }
+                    val input = contentResolver.openInputStream(track.uri) ?: throw Exception("Não foi possível ler o arquivo.")
+                    input.use { source -> upload.outputStream.use { destination -> source.copyTo(destination) } }
+                    val uploadCode = upload.responseCode
+                    val uploadBody = (if (uploadCode in 200..299) upload.inputStream else upload.errorStream)
+                        ?.bufferedReader()?.use { it.readText() }.orEmpty()
+                    upload.disconnect()
+                    if (uploadCode !in 200..299) throw Exception("Upload recusado (HTTP $uploadCode): ${uploadBody.take(180)}")
+
+                    val row = JSONObject().apply {
+                        put("user_id", userId)
+                        put("title", track.title)
+                        put("artist", track.artist)
+                        put("album", track.album)
+                        put("genre", effectiveGenres(track).joinToString(", "))
+                        put("object_path", objectPath)
+                        put("mime_type", mime)
+                        put("file_size", if (length > 0L) length else JSONObject.NULL)
+                    }
+                    val insert = (URL("https://tpnpmfvplkkomzgkzivk.supabase.co/rest/v1/samusic_user_library").openConnection() as HttpURLConnection).apply {
+                        requestMethod = "POST"
+                        connectTimeout = 15000
+                        readTimeout = 20000
+                        doOutput = true
+                        setRequestProperty("apikey", "sb_publishable_cSzrnPP48nytGtz0DDia-g_s5RFiGOc")
+                        setRequestProperty("Authorization", "Bearer $token")
+                        setRequestProperty("Content-Type", "application/json")
+                        setRequestProperty("Prefer", "return=minimal")
+                    }
+                    insert.outputStream.use { it.write(row.toString().toByteArray(Charsets.UTF_8)) }
+                    val insertCode = insert.responseCode
+                    val insertBody = (if (insertCode in 200..299) insert.inputStream else insert.errorStream)
+                        ?.bufferedReader()?.use { it.readText() }.orEmpty()
+                    insert.disconnect()
+                    if (insertCode !in 200..299) {
+                        try {
+                            val deleteUrl = "https://tpnpmfvplkkomzgkzivk.supabase.co/storage/v1/object/samusic-user-library/" +
+                                objectPath.split("/").joinToString("/") { URLEncoder.encode(it, "UTF-8").replace("+", "%20") }
+                            (URL(deleteUrl).openConnection() as HttpURLConnection).apply {
+                                requestMethod = "DELETE"
+                                setRequestProperty("apikey", "sb_publishable_cSzrnPP48nytGtz0DDia-g_s5RFiGOc")
+                                setRequestProperty("Authorization", "Bearer $token")
+                                responseCode
+                                disconnect()
+                            }
+                        } catch (_: Exception) {}
+                        throw Exception("Arquivo enviado, mas não foi possível salvar os dados (HTTP $insertCode).")
+                    }
+                    sent++
+                } catch (e: Exception) {
+                    failures.add("${track.title}: ${e.message ?: "falha no envio"}")
+                }
+                runOnUiThread { progress.progress = index + 1 }
+            }
+            runOnUiThread {
+                progress.dismiss()
+                selectionMode = false
+                selectedForTrash.clear()
+                renderTracks()
+                val message = if (failures.isEmpty()) {
+                    "$sent música(s) enviada(s) com sucesso. As cópias do celular foram mantidas."
+                } else {
+                    "$sent de ${chosen.size} enviada(s). Falhas: ${failures.size}. As cópias locais foram mantidas."
+                }
+                AlertDialog.Builder(this).setTitle("Envio para a nuvem")
+                    .setMessage(message + if (failures.isNotEmpty()) "\\n\\n" + failures.take(4).joinToString("\\n") else "")
+                    .setPositiveButton("OK", null).create().also { dialog ->
+                        dialog.show()
+                        dialog.window?.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(0xFF000000.toInt()))
+                        dialog.getButton(AlertDialog.BUTTON_POSITIVE)?.setTextColor(0xFFCE55FF.toInt())
+                    }
+            }
+        }.start()
     }
 
     private fun toggleTrackSelection(track: Track) {
