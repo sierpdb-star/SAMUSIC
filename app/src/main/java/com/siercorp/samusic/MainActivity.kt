@@ -1829,9 +1829,30 @@ class MainActivity : Activity() {
         super.onActivityResult(requestCode, resultCode, data)
         if (requestCode == requestCodeTrash) {
             if (resultCode == RESULT_OK) {
-                Toast.makeText(this, "Operação da lixeira concluída.", Toast.LENGTH_SHORT).show()
+                if (pendingTrashUris.isNotEmpty()) {
+                    val removed = ArrayList(pendingTrashUris)
+                    startService(Intent(this, PlaybackService::class.java).apply {
+                        action = PlaybackService.ACTION_REMOVE_TRACKS
+                        putStringArrayListExtra(PlaybackService.EXTRA_REMOVE_URIS, removed)
+                    })
+                    if (currentTrack?.uri?.toString()?.let { it in pendingTrashUris } == true) {
+                        currentTrack = null
+                        miniPanel.visibility = android.view.View.GONE
+                        nowPlaying.text = "Escolha uma música para começar"
+                        pagePlayerTitle?.text = "♫ Escolha uma música"
+                    }
+                    pendingTrashUris = emptyList()
+                }
                 loadTracks()
+                if (pendingTrashBinRefresh) {
+                    pendingTrashBinRefresh = false
+                    trashDialog?.dismiss()
+                    showTrashBin()
+                }
+                Toast.makeText(this, "Operação da lixeira concluída.", Toast.LENGTH_SHORT).show()
             } else {
+                pendingTrashUris = emptyList()
+                pendingTrashBinRefresh = false
                 Toast.makeText(this, "Operação cancelada. A música não foi movida.", Toast.LENGTH_SHORT).show()
             }
             return
@@ -3039,36 +3060,6 @@ class MainActivity : Activity() {
         val currentIndex = tracks.indexOfFirst { it.id == currentTrack?.id }
         val nextIndex = if (currentIndex < 0) 0 else (currentIndex + direction + tracks.size) % tracks.size
         play(tracks[nextIndex])
-    }
-
-    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
-        super.onActivityResult(requestCode, resultCode, data)
-        if (requestCode != requestCodeTrash) return
-        if (resultCode == RESULT_OK) {
-            if (pendingTrashUris.isNotEmpty()) {
-                val removed = ArrayList(pendingTrashUris)
-                startService(Intent(this, PlaybackService::class.java).apply {
-                    action = PlaybackService.ACTION_REMOVE_TRACKS
-                    putStringArrayListExtra(PlaybackService.EXTRA_REMOVE_URIS, removed)
-                })
-                if (currentTrack?.uri?.toString()?.let { it in pendingTrashUris } == true) {
-                    currentTrack = null
-                    miniPanel.visibility = android.view.View.GONE
-                    nowPlaying.text = "Escolha uma música para começar"
-                    pagePlayerTitle?.text = "♫ Escolha uma música"
-                }
-                pendingTrashUris = emptyList()
-                loadTracks()
-            }
-            if (pendingTrashBinRefresh) {
-                pendingTrashBinRefresh = false
-                trashDialog?.dismiss()
-                showTrashBin()
-            }
-        } else {
-            pendingTrashUris = emptyList()
-            pendingTrashBinRefresh = false
-        }
     }
 
     override fun onDestroy() {
