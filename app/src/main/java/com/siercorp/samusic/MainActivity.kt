@@ -456,7 +456,7 @@ class MainActivity : Activity() {
 
             chosen.forEachIndexed { index, track ->
                 runOnUiThread {
-                    progress.message = "Enviando ${index + 1} de ${chosen.size}: ${track.title}"
+                    progress.setMessage("Enviando ${index + 1} de ${chosen.size}: ${track.title}")
                 }
                 var objectPath = ""
                 try {
