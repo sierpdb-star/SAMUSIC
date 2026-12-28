@@ -3138,7 +3138,8 @@ class MainActivity : Activity() {
         prefs.edit().putString("history", org.json.JSONArray(ordered.take(100)).toString()).putString("play_counts", counts.toString()).apply()
         nowPlaying.text = "Tocando: ${track.title} — ${track.artist}"
         updateMiniPlayer(track)
-        val queue = visibleTracks.takeIf { it.isNotEmpty() && it.any { item -> item.id == track.id } } ?: tracks
+        val queue = if (selectedFolder == "Todas as músicas") tracks.toList()
+            else visibleTracks.takeIf { it.isNotEmpty() && it.any { item -> item.id == track.id } } ?: tracks
         val index = queue.indexOfFirst { it.id == track.id }.coerceAtLeast(0)
         persistAutoQueue(queue, index)
         val intent = android.content.Intent(this, PlaybackService::class.java).apply {
@@ -3153,7 +3154,7 @@ class MainActivity : Activity() {
     }
 
     private fun playRandomFromCurrentList() {
-        val queue = visibleTracks.toList()
+        val queue = if (selectedFolder == "Todas as músicas") tracks.toList() else visibleTracks.toList()
         if (queue.isEmpty()) {
             Toast.makeText(this, "Esta pasta não tem músicas para reprodução aleatória.", Toast.LENGTH_SHORT).show()
             return
