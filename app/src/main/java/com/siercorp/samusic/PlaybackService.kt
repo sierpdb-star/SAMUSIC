@@ -284,7 +284,10 @@ class PlaybackService : MediaBrowserService() {
                 playCatalog(library, 0)
                 return
             }
-            if (uris.isNotEmpty()) playCurrent()
+            if (uris.isNotEmpty()) {
+                startForeground(NOTIFICATION_ID, buildNotification())
+                playCurrent()
+            }
             return
         }
         try { if (prepared && player?.isPlaying != true) player?.start() } catch (_: Exception) { }
