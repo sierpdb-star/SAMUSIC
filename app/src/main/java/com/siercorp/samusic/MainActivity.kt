@@ -284,9 +284,9 @@ class MainActivity : Activity() {
                 text = symbol
                 tag = mode
                 contentDescription = when (mode) {
-                    "1×" -> "Repetir uma vez"
-                    "EVER" -> "Repetir música continuamente"
-                    "ALL" -> "Repetir lista"
+                    "1×" -> "Repetir música continuamente"
+                    "EVER" -> "Repetir todas as músicas continuamente"
+                    "ALL" -> "Tocar a pasta uma vez e parar"
                     else -> "Ativar ou desativar reprodução aleatória"
                 }
                 gravity = Gravity.CENTER
@@ -299,7 +299,9 @@ class MainActivity : Activity() {
                         prefs.edit().putString("playback_mode", playbackMode).apply()
                         refreshPlaybackModeButtons()
                         if (playbackMode == "ALEATÓRIO") {
-                            playRandomFromCurrentList()
+                            if (currentTrack == null) playRandomFromCurrentList()
+                            else startService(Intent(this@MainActivity, PlaybackService::class.java)
+                                .setAction(PlaybackService.ACTION_SET_MODE).putExtra(PlaybackService.EXTRA_MODE, "ALEATÓRIO"))
                         } else {
                             startService(Intent(this@MainActivity, PlaybackService::class.java)
                                 .setAction(PlaybackService.ACTION_SET_MODE).putExtra(PlaybackService.EXTRA_MODE, "ALL"))
@@ -331,7 +333,7 @@ class MainActivity : Activity() {
             gravity = Gravity.CENTER
             setPadding(10, 6, 10, 8)
             setBackgroundColor(0xFF21182D.toInt())
-            visibility = android.view.View.GONE
+            visibility = android.view.View.VISIBLE
         }
         miniPanel.addView(playbackModeBar, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(34)))
         val miniPlayerRow = LinearLayout(this).apply {
@@ -345,8 +347,9 @@ class MainActivity : Activity() {
         }
         miniPlayerRow.addView(miniArt, LinearLayout.LayoutParams(52, 52))
         val miniText = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(10, 0, 6, 0) }
-        miniTitle = TextView(this).apply { textSize = 14f; setTextColor(0xFFFFFFFF.toInt()); maxLines = 1 }
-        miniArtist = TextView(this).apply { textSize = 12f; setTextColor(0xFFCEB9DF.toInt()); maxLines = 1 }
+        miniTitle = TextView(this).apply { text = "SAMUSIC"; textSize = 14f; setTextColor(0xFFFFFFFF.toInt()); maxLines = 1 }
+        miniArtist = TextView(this).apply { text = "Escolha uma música para começar"; textSize = 12f; setTextColor(0xFFCEB9DF.toInt()); maxLines = 1 }
+        miniArt.setImageResource(R.drawable.samusic_launcher)
         miniText.addView(miniTitle)
         miniText.addView(miniArtist)
         miniText.setOnClickListener { showFullScreenPlayer() }
@@ -2510,8 +2513,11 @@ class MainActivity : Activity() {
                 setOnClickListener {
                     if (mode == "ALEATÓRIO") {
                         playbackMode = if (playbackMode == "ALEATÓRIO") "ALL" else "ALEATÓRIO"
-                        if (playbackMode == "ALEATÓRIO") playRandomFromCurrentList()
-                        else startService(Intent(this@MainActivity, PlaybackService::class.java)
+                        if (playbackMode == "ALEATÓRIO") {
+                            if (currentTrack == null) playRandomFromCurrentList()
+                            else startService(Intent(this@MainActivity, PlaybackService::class.java)
+                                .setAction(PlaybackService.ACTION_SET_MODE).putExtra(PlaybackService.EXTRA_MODE, "ALEATÓRIO"))
+                        } else startService(Intent(this@MainActivity, PlaybackService::class.java)
                             .setAction(PlaybackService.ACTION_SET_MODE).putExtra(PlaybackService.EXTRA_MODE, "ALL"))
                     } else {
                         playbackMode = mode
@@ -3132,8 +3138,10 @@ class MainActivity : Activity() {
         prefs.edit().putString("history", org.json.JSONArray(ordered.take(100)).toString()).putString("play_counts", counts.toString()).apply()
         nowPlaying.text = "Tocando: ${track.title} — ${track.artist}"
         updateMiniPlayer(track)
-        val queue = visibleTracks.takeIf { it.isNotEmpty() && it.any { item -> item.id == track.id } } ?: tracks
+        val queue = if (selectedFolder == "Todas as músicas") tracks.toList()
+            else visibleTracks.takeIf { it.isNotEmpty() && it.any { item -> item.id == track.id } } ?: tracks
         val index = queue.indexOfFirst { it.id == track.id }.coerceAtLeast(0)
+        persistAutoQueue(queue, index)
         val intent = android.content.Intent(this, PlaybackService::class.java).apply {
             action = PlaybackService.ACTION_PLAY
             putStringArrayListExtra(PlaybackService.EXTRA_URIS, ArrayList(queue.map { it.uri.toString() }))
@@ -3146,12 +3154,13 @@ class MainActivity : Activity() {
     }
 
     private fun playRandomFromCurrentList() {
-        val queue = visibleTracks.toList()
+        val queue = if (selectedFolder == "Todas as músicas") tracks.toList() else visibleTracks.toList()
         if (queue.isEmpty()) {
             Toast.makeText(this, "Esta pasta não tem músicas para reprodução aleatória.", Toast.LENGTH_SHORT).show()
             return
         }
         val chosen = queue.random()
+        persistAutoQueue(queue, queue.indexOf(chosen))
         val counts = JSONObject(prefs.getString("play_counts", "{}") ?: "{}")
         val key = chosen.uri.toString()
         counts.put(key, counts.optInt(key, 0) + 1)
@@ -3171,6 +3180,15 @@ class MainActivity : Activity() {
             putExtra(PlaybackService.EXTRA_MODE, "ALEATÓRIO")
         }
         if (Build.VERSION.SDK_INT >= 26) startForegroundService(intent) else startService(intent)
+    }
+
+    private fun persistAutoQueue(queue: List<Track>, selectedIndex: Int) {
+        val savedUris = org.json.JSONArray()
+        queue.forEach { savedUris.put(it.uri.toString()) }
+        prefs.edit()
+            .putString("android_auto_queue", savedUris.toString())
+            .putInt("android_auto_index", selectedIndex.coerceAtLeast(0))
+            .apply()
     }
 
     private fun togglePlayback() {

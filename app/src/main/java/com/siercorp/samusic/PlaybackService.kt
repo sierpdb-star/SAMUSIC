@@ -154,7 +154,7 @@ class PlaybackService : MediaBrowserService() {
                 val titleCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.TITLE)
                 val artistCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.ARTIST)
                 val albumCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.ALBUM)
-                while (cursor.moveToNext() && songs.size < 1000) {
+                while (cursor.moveToNext()) {
                     val id = cursor.getLong(idCol)
                     val uri = ContentUris.withAppendedId(collection, id).toString()
                     songs.add(Song(uri, cursor.getString(titleCol) ?: "Faixa sem título",
@@ -177,7 +177,7 @@ class PlaybackService : MediaBrowserService() {
         titles = ArrayList(songs.map { it.title })
         artists = ArrayList(songs.map { it.artist })
         index = selected.coerceIn(0, (uris.size - 1).coerceAtLeast(0))
-        mode = "ALL"
+        mode = getSharedPreferences("samusic_library", MODE_PRIVATE).getString("playback_mode", "ALL") ?: "ALL"
         repeatOneCount = 0
         rebuildOrder()
         startForeground(NOTIFICATION_ID, buildNotification())
@@ -198,24 +198,12 @@ class PlaybackService : MediaBrowserService() {
                 playCurrent()
             }
             ACTION_TOGGLE -> if (player?.isPlaying == true) pausePlayback() else resumePlayback()
-            ACTION_SET_MODE -> {
-                mode = intent.getStringExtra(EXTRA_MODE) ?: mode
+            ACTION_SET_MODE, ACTION_RANDOM -> {
+                mode = intent.getStringExtra(EXTRA_MODE) ?: if (intent.action == ACTION_RANDOM) "ALEATÓRIO" else mode
                 repeatOneCount = 0
                 rebuildOrder()
+                getSharedPreferences("samusic_library", MODE_PRIVATE).edit().putString("playback_mode", mode).apply()
                 updateNotification()
-            }
-            ACTION_RANDOM -> if (uris.isNotEmpty()) {
-                mode = "ALEATÓRIO"
-                repeatOneCount = 0
-                val previousIndex = index
-                rebuildOrder()
-                if (order.size > 1 && order.first() == previousIndex) {
-                    val swapAt = (1 until order.size).random()
-                    val first = order[0]; order[0] = order[swapAt]; order[swapAt] = first
-                }
-                orderPosition = 0
-                index = order[0]
-                playCurrent()
             }
             ACTION_NEXT -> skip(1)
             ACTION_PREVIOUS -> skip(-1)
@@ -242,6 +230,7 @@ class PlaybackService : MediaBrowserService() {
 
     private fun playCurrent() {
         if (uris.isEmpty()) { stopPlayback(); return }
+        getSharedPreferences("samusic_library", MODE_PRIVATE).edit().putInt("android_auto_index", index).apply()
         if (!requestAudioFocus()) {
             android.widget.Toast.makeText(this, "Não foi possível obter o áudio do aparelho.", android.widget.Toast.LENGTH_SHORT).show()
             return
@@ -271,9 +260,9 @@ class PlaybackService : MediaBrowserService() {
             }
             setOnCompletionListener {
                 when (mode) {
-                    "1×" -> if (repeatOneCount == 0) { repeatOneCount++; playCurrent() } else { repeatOneCount = 0; skip(1) }
-                    "EVER" -> playCurrent()
-                    else -> { repeatOneCount = 0; skip(1) }
+                    "1×" -> playCurrent()
+                    "EVER", "ALL", "ALEATÓRIO" -> skip(1)
+                    else -> skip(1)
                 }
             }
             setOnErrorListener { _, _, _ -> stopPlayback(); true }
@@ -288,11 +277,39 @@ class PlaybackService : MediaBrowserService() {
 
     private fun resumePlayback() {
         if (!requestAudioFocus()) return
-        val p = player
-        if (p == null) { if (uris.isNotEmpty()) playCurrent(); return }
-        try { if (prepared) p.start() } catch (_: Exception) { }
+        if (player == null) {
+            if (uris.isEmpty() && !restoreSavedQueue()) {
+                val library = readLibrary()
+                if (library.isEmpty()) return
+                playCatalog(library, 0)
+                return
+            }
+            if (uris.isNotEmpty()) {
+                startForeground(NOTIFICATION_ID, buildNotification())
+                playCurrent()
+            }
+            return
+        }
+        try { if (prepared && player?.isPlaying != true) player?.start() } catch (_: Exception) { }
         updateSession(PlaybackState.STATE_PLAYING)
         updateNotification()
+    }
+
+    private fun restoreSavedQueue(): Boolean {
+        val preferences = getSharedPreferences("samusic_library", MODE_PRIVATE)
+        val encoded = preferences.getString("android_auto_queue", null) ?: return false
+        val saved = try { org.json.JSONArray(encoded) } catch (_: Exception) { return false }
+        if (saved.length() == 0) return false
+        val library = readLibrary().associateBy { it.uri }
+        val restored = (0 until saved.length()).mapNotNull { position -> library[saved.optString(position)] }
+        if (restored.isEmpty()) return false
+        uris = ArrayList(restored.map { it.uri })
+        titles = ArrayList(restored.map { it.title })
+        artists = ArrayList(restored.map { it.artist })
+        index = preferences.getInt("android_auto_index", 0).coerceIn(0, uris.lastIndex)
+        mode = preferences.getString("playback_mode", "ALL") ?: "ALL"
+        rebuildOrder()
+        return true
     }
 
     private fun pausePlayback() {
@@ -314,25 +331,14 @@ class PlaybackService : MediaBrowserService() {
         if (order.isEmpty()) rebuildOrder()
         val nextPosition = orderPosition + delta
         if (nextPosition !in order.indices) {
-            if (mode == "ALL" || mode == "ALEATÓRIO") {
-                if (mode == "ALEATÓRIO" && delta > 0) {
-                    val previousIndex = index
-                    rebuildOrder()
-                    if (order.size > 1 && order.first() == previousIndex) {
-                        val swapAt = (1 until order.size).random()
-                        val first = order[0]; order[0] = order[swapAt]; order[swapAt] = first
-                    }
-                    orderPosition = 0; index = order[0]; repeatOneCount = 0; playCurrent(); return
-                } else if (mode == "ALEATÓRIO") {
-                    rebuildOrder()
-                    orderPosition = (order.indexOf(index).coerceAtLeast(0) - 1 + order.size) % order.size
-                } else {
-                    orderPosition = if (delta > 0) -1 else order.size
-                    orderPosition = (orderPosition + delta + order.size) % order.size
-                }
+            if (mode == "EVER") {
+                orderPosition = if (delta > 0) 0 else order.lastIndex
             } else {
-                if (nextPosition >= order.size) { stopPlayback(); return }
-                orderPosition = 0
+                if (delta > 0) {
+                    stopPlayback()
+                    return
+                }
+                orderPosition = order.lastIndex
             }
         } else orderPosition = nextPosition
         index = order[orderPosition]
