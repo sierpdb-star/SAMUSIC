@@ -335,9 +335,6 @@ class MainActivity : Activity() {
             setBackgroundColor(0xFF21182D.toInt())
             visibility = android.view.View.VISIBLE
         }
-        miniTitle.text = "SAMUSIC"
-        miniArtist.text = "Escolha uma música para começar"
-        miniArt.setImageResource(R.drawable.samusic_launcher)
         miniPanel.addView(playbackModeBar, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(34)))
         val miniPlayerRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -350,8 +347,9 @@ class MainActivity : Activity() {
         }
         miniPlayerRow.addView(miniArt, LinearLayout.LayoutParams(52, 52))
         val miniText = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(10, 0, 6, 0) }
-        miniTitle = TextView(this).apply { textSize = 14f; setTextColor(0xFFFFFFFF.toInt()); maxLines = 1 }
-        miniArtist = TextView(this).apply { textSize = 12f; setTextColor(0xFFCEB9DF.toInt()); maxLines = 1 }
+        miniTitle = TextView(this).apply { text = "SAMUSIC"; textSize = 14f; setTextColor(0xFFFFFFFF.toInt()); maxLines = 1 }
+        miniArtist = TextView(this).apply { text = "Escolha uma música para começar"; textSize = 12f; setTextColor(0xFFCEB9DF.toInt()); maxLines = 1 }
+        miniArt.setImageResource(R.drawable.samusic_launcher)
         miniText.addView(miniTitle)
         miniText.addView(miniArtist)
         miniText.setOnClickListener { showFullScreenPlayer() }
