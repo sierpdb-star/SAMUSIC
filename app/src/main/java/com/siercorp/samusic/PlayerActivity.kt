@@ -84,8 +84,9 @@ class PlayerActivity : Activity() {
                 if (mode == "ALEATÓRIO") {
                     val prefs = getSharedPreferences("samusic_library", MODE_PRIVATE)
                     val active = prefs.getString("playback_mode", "ALL") == "ALEATÓRIO"
-                    prefs.edit().putString("playback_mode", if (active) "ALL" else "ALEATÓRIO").apply()
-                    if (active) sendModeAction("ALL") else sendRandomPlayback()
+                    val nextMode = if (active) "ALL" else "ALEATÓRIO"
+                    prefs.edit().putString("playback_mode", nextMode).apply()
+                    sendModeAction(nextMode)
                 } else {
                     getSharedPreferences("samusic_library", MODE_PRIVATE).edit().putString("playback_mode", mode).apply()
                     sendModeAction(mode)
